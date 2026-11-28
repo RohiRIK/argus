@@ -2,13 +2,13 @@ import { integrationsDao } from "@/db/dao/integrations";
 import { auditDao } from "@/db/dao/audit";
 import { vaultService } from "@/services/vault/vault";
 import { ValidationError } from "@/lib/errors";
-import { AI_NOTICE_VERSION, aiProviderInfo, isAiProviderId, type AiProviderId } from "./providers";
+import { AI_NOTICE_VERSION, AI_PROVIDER_IDS, aiProviderInfo, isAiProviderId, type AiProviderId } from "./providers";
 import { normalizeBaseUrl } from "./models";
 
 /**
  * AI investigations settings. Non-secret settings live on the `ai` integration
- * row; API keys live in the vault, one per provider (`ai_key_<provider>`), so
- * switching providers back and forth keeps each key.
+ * row. Legacy provider keys remain in the vault for upgrades; new credentials
+ * are scoped to individual connections by connections.ts.
  *
  * The feature is off until an admin accepts the experimental notice and turns it on.
  */
@@ -51,11 +51,14 @@ function row() {
 
 function readConfig(raw: Record<string, unknown>): AiConfig {
   const n = raw.notice as Partial<AiNoticeAcceptance> | undefined;
+  const active = Array.isArray(raw.connections)
+    ? (raw.connections as Record<string, unknown>[]).find((c) => c.id === raw.defaultConnectionId) ?? {}
+    : raw;
   return {
     enabled: raw.enabled === true,
-    provider: isAiProviderId(raw.provider) ? raw.provider : null,
-    model: typeof raw.model === "string" && raw.model ? raw.model : null,
-    baseUrl: typeof raw.baseUrl === "string" && raw.baseUrl ? raw.baseUrl : null,
+    provider: isAiProviderId(active.provider) ? active.provider : null,
+    model: typeof active.model === "string" && active.model ? active.model : null,
+    baseUrl: typeof active.baseUrl === "string" && active.baseUrl ? active.baseUrl : null,
     notice:
       n && typeof n.version === "number" && typeof n.acceptedAt === "string"
         ? { version: n.version, acceptedAt: n.acceptedAt, acceptedBy: String(n.acceptedBy ?? "unknown") }
@@ -64,7 +67,9 @@ function readConfig(raw: Record<string, unknown>): AiConfig {
 }
 
 function writeConfig(cfg: AiConfig, patch: Parameters<typeof integrationsDao.upsert>[1] = {}) {
-  integrationsDao.upsert(AI_INTEGRATION, { ...patch, config: { ...cfg } });
+  const raw = row().config;
+  const legacy = Array.isArray(raw.connections) ? { provider: null, model: null, baseUrl: null } : {};
+  integrationsDao.upsert(AI_INTEGRATION, { ...patch, config: { ...raw, ...cfg, ...legacy } });
 }
 
 export interface SaveProviderInput {
@@ -87,7 +92,7 @@ export const aiConfigService = {
       ...cfg,
       noticeVersion: AI_NOTICE_VERSION,
       noticeCurrent: cfg.notice?.version === AI_NOTICE_VERSION,
-      keysStored: (["anthropic", "openai", "google", "azure", "openrouter", "ollama", "openai-compatible"] as const).filter((p) =>
+      keysStored: AI_PROVIDER_IDS.filter((p) =>
         vaultService.has(aiKeyName(p)),
       ),
       status: r.status,
@@ -121,6 +126,7 @@ export const aiConfigService = {
 
   saveProvider(input: SaveProviderInput, actor: string): AiConfig {
     this.assertNoticeAccepted();
+    if (Array.isArray(row().config.connections)) throw new ValidationError("Manage model connections under Settings → AI.");
     const info = aiProviderInfo(input.provider);
     const baseUrl = normalizeBaseUrl(input.baseUrl ?? undefined) ?? info.baseUrl?.defaultValue ?? null;
     if (info.baseUrl?.required && !baseUrl) {
@@ -149,6 +155,7 @@ export const aiConfigService = {
   },
 
   removeKey(provider: AiProviderId, actor: string): void {
+    if (Array.isArray(row().config.connections)) throw new ValidationError("Manage model connections under Settings → AI.");
     vaultService.remove(aiKeyName(provider));
     auditDao.record({ action: "ai.key_removed", provider: AI_INTEGRATION, outcome: "success", detail: { actor, provider } });
   },

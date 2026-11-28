@@ -1,11 +1,12 @@
-import { generateText, type LanguageModel } from "ai";
+import { generateText, tool, type LanguageModel } from "ai";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createAzure } from "@ai-sdk/azure";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { AiProviderError, ValidationError } from "@/lib/errors";
-import { aiConfigService } from "./config";
+import { z } from "zod";
+import { modelConnections } from "./connections";
 import { aiProviderInfo, type AiProviderId } from "./providers";
 
 /** Everything needed to call one model. */
@@ -15,6 +16,12 @@ export interface AiModelSettings {
   baseUrl: string | null;
   apiKey: string | undefined;
 }
+
+// A configured endpoint must not redirect a request to a different data destination.
+const endpointFetch: typeof fetch = Object.assign(
+  (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => fetch(input, { ...init, redirect: "error" }),
+  { preconnect: fetch.preconnect },
+);
 
 /** Build a Vercel AI SDK model for these settings. */
 export function languageModel(s: AiModelSettings): LanguageModel {
@@ -32,7 +39,7 @@ export function languageModel(s: AiModelSettings): LanguageModel {
       // The SDK appends /v1 to an ".../openai" base URL and uses ".../openai/v1" as is.
       const endpoint = (s.baseUrl ?? "").replace(/\/+$/u, "");
       const baseURL = /\/openai(\/v1)?$/u.test(endpoint) ? endpoint : `${endpoint}/openai`;
-      return createAzure({ apiKey, baseURL })(s.model);
+      return createAzure({ apiKey, baseURL, fetch: endpointFetch })(s.model);
     }
     case "openrouter":
       return createOpenAICompatible({ name: "openrouter", baseURL: "https://openrouter.ai/api/v1", apiKey })(s.model);
@@ -40,18 +47,15 @@ export function languageModel(s: AiModelSettings): LanguageModel {
       return createOpenAICompatible({
         name: s.provider,
         baseURL: s.baseUrl ?? info.baseUrl?.defaultValue ?? "",
+        fetch: endpointFetch,
         ...(apiKey ? { apiKey } : {}),
       })(s.model);
   }
 }
 
 /** The saved provider + model with its key, or a ValidationError naming what is missing. */
-export function savedModelSettings(): AiModelSettings {
-  const cfg = aiConfigService.get();
-  if (!cfg.provider || !cfg.model) {
-    throw new ValidationError("Choose an AI provider and model in Settings → AI first.");
-  }
-  return { provider: cfg.provider, model: cfg.model, baseUrl: cfg.baseUrl, apiKey: aiConfigService.apiKey(cfg.provider) };
+export function savedModelSettings(connectionId?: string | null): AiModelSettings {
+  return modelConnections.resolve(connectionId);
 }
 
 export interface ModelTestResult {
@@ -96,5 +100,30 @@ export async function testModel(s: AiModelSettings, deps: ModelTestDeps = {}): P
     return { ok: true, latencyMs: Date.now() - started, reply: reply.trim().slice(0, 80) };
   } catch (err) {
     return { ok: false, latencyMs: Date.now() - started, error: providerErrorMessage(err) };
+  }
+}
+
+/** Verify tool calling with synthetic input only. No tenant data or Graph tools are used. */
+const checkInput = z.object({ code: z.literal("argus-test") });
+
+export async function testInvestigationModel(s: AiModelSettings, model = languageModel(s)): Promise<ModelTestResult> {
+  const started = Date.now();
+  try {
+    const res = await generateText({
+      model,
+      prompt: "Call the check_connection tool with the code argus-test.",
+      tools: { check_connection: tool({ description: "Check this model connection", inputSchema: checkInput }) },
+      toolChoice: { type: "tool", toolName: "check_connection" },
+      maxOutputTokens: 128,
+      maxRetries: 0,
+      abortSignal: AbortSignal.timeout(30_000),
+    });
+    const called = res.toolCalls.some((c) => c.toolName === "check_connection" && !c.invalid && checkInput.safeParse(c.input).success);
+    return { ok: called, latencyMs: Date.now() - started, ...(!called ? { error: "The model did not return the expected tool call. Try another model." } : {}) };
+  } catch (err) {
+    // SDK response details may carry credentials or private endpoints. Do not echo them here.
+    const failure = err as { statusCode?: number; name?: string };
+    const known = [401, 403, 404, 429].includes(failure?.statusCode ?? 0) || failure?.name === "TimeoutError" || failure?.name === "AbortError";
+    return { ok: false, latencyMs: Date.now() - started, error: known ? providerErrorMessage(err) : "Could not verify tool calling. Check the endpoint, key, and the model’s tool support." };
   }
 }

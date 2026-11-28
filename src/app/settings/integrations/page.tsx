@@ -177,7 +177,7 @@ function IntegrationSectionHeading({
   className?: string;
 }) {
   return (
-    <div className={className} data-testid={testId}>
+    <div className={className} id={testId} data-testid={testId}>
       <h2 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">{title}</h2>
       <p className="mt-0.5 text-xs text-fg-muted/80">{hint}</p>
     </div>

@@ -302,6 +302,7 @@ export function CatalogClient({
   automationIntegration = null,
   recipientGroups = [],
   initialType = "all",
+  firstInvestigation = false,
   quarantinedCount = 0,
   agents = null,
 }: {
@@ -314,6 +315,7 @@ export function CatalogClient({
   automationIntegration?: AutomationIntegrationInfo | null;
   recipientGroups?: { id: string; name: string }[];
   initialType?: CatalogTypeView;
+  firstInvestigation?: boolean;
   quarantinedCount?: number;
   /** Built-in AI investigations (null hides the Investigations type). */
   agents?: {
@@ -1047,7 +1049,7 @@ export function CatalogClient({
             />
           </div>
           {agentView && agents ? (
-            <CatalogAgents aiEnabled={agents.aiEnabled} templates={agentMatches} addedByTemplate={agents.addedByTemplate} />
+            <CatalogAgents firstRun={firstInvestigation} aiEnabled={agents.aiEnabled} templates={agentMatches} addedByTemplate={agents.addedByTemplate} />
           ) : (
           <>
           <p className="mb-3 text-xs text-fg-muted" data-testid="catalog-count">
