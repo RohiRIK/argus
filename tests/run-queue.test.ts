@@ -208,8 +208,9 @@ describe("worker", () => {
     for (const id of ["1", "2", "3"]) rq.enqueueJobRun(id, { trigger: "scheduled" });
     await tick(w);
     expect(c.started).toEqual(["job:1", "job:2"]);
+    const first = [...w.active.values()][0];
     c.release("1");
-    await Bun.sleep(5);
+    await first;
     await tick(w);
     expect(c.started).toEqual(["job:1", "job:2", "job:3"]);
     c.release("2");

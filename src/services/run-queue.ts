@@ -56,11 +56,15 @@ function processRole() {
 }
 
 /**
- * In the single-process setup, make sure this process's worker is running and
- * look at the new row right away instead of on the next poll.
+ * In the single-process setup, look at the new row right away instead of on
+ * the next poll, and start this process's worker if a request got here before
+ * the first health probe did. Auto-start happens only inside the Next server
+ * (NEXT_RUNTIME is set there), never in tests or CLI scripts.
  */
 function nudgeLocalWorker(): void {
-  if (processRole() === "web" || process.env.NODE_ENV === "test") return;
+  if (processRole() === "web") return;
+  const g = globalThis as unknown as { __argusWorker?: { running?: boolean } };
+  if (!g.__argusWorker?.running && !process.env.NEXT_RUNTIME) return;
   void import("@/services/worker")
     .then((m) => {
       m.ensureBackgroundStarted();

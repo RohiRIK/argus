@@ -279,6 +279,10 @@ export function activeRunCount(): number {
 export function ensureBackgroundStarted(): void {
   const role = getEnv().ARGUS_PROCESS_ROLE;
   if (role === "web") return;
+  // Only a real server or the worker script runs background work: a route
+  // handler imported by a test (e.g. GET /api/health) must not start a worker
+  // that drains other tests' queue rows. Next sets NEXT_RUNTIME in its server.
+  if (role === "all" && !process.env.NEXT_RUNTIME) return;
   ensureSchedulerStarted();
   try {
     startWorker();
