@@ -90,6 +90,7 @@ describe("API", () => {
     const off = await agentsRoute.POST(post("http://x/api/agents", { templateId: AGENT_TEMPLATES[1].id }));
     expect(off.status).toBeGreaterThanOrEqual(400);
 
+    aiConfigService.acceptNotice("alice");
     aiConfigService.saveProvider({ provider: "ollama", model: "llama3" }, "alice");
     aiConfigService.setEnabled(true, true, "alice");
     const on = await agentsRoute.POST(post("http://x/api/agents", { templateId: AGENT_TEMPLATES[1].id }));

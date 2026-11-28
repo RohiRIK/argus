@@ -19,6 +19,8 @@ export interface AiModelSettings {
 /** Build a Vercel AI SDK model for these settings. */
 export function languageModel(s: AiModelSettings): LanguageModel {
   const apiKey = s.apiKey ?? "";
+  const info = aiProviderInfo(s.provider);
+  if (info.endpoint) return createOpenAICompatible({ name: s.provider, baseURL: info.endpoint, apiKey })(s.model);
   switch (s.provider) {
     case "anthropic":
       return createAnthropic({ apiKey })(s.model);
@@ -34,11 +36,10 @@ export function languageModel(s: AiModelSettings): LanguageModel {
     }
     case "openrouter":
       return createOpenAICompatible({ name: "openrouter", baseURL: "https://openrouter.ai/api/v1", apiKey })(s.model);
-    case "ollama":
-    case "openai-compatible":
+    default:
       return createOpenAICompatible({
         name: s.provider,
-        baseURL: s.baseUrl ?? aiProviderInfo(s.provider).baseUrl?.defaultValue ?? "",
+        baseURL: s.baseUrl ?? info.baseUrl?.defaultValue ?? "",
         ...(apiKey ? { apiKey } : {}),
       })(s.model);
   }

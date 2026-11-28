@@ -67,6 +67,18 @@ function arr(v: unknown, key: string): Record<string, unknown>[] {
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
+/** Embedding, speech, image, rerank and safety models can't run an investigation. */
+const NON_CHAT = /(embed|whisper|tts|speech|transcri|rerank|guard|moderation|image|flux|diffusion|vision-only|audio)/iu;
+
+/** An OpenAI-style model list: `{ data: [...] }`, or a bare array (Together). */
+function compatibleModels(body: unknown): AiModelOption[] {
+  const rows = Array.isArray(body) ? (body as Record<string, unknown>[]) : arr(body, "data");
+  return rows
+    .map((m) => ({ id: str(m.id), label: str(m.display_name) || str(m.name) || str(m.id) }))
+    .filter((m) => m.id)
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
 export async function listModels(input: ListModelsInput, fetchImpl: FetchLike = fetch): Promise<AiModelOption[]> {
   const info = aiProviderInfo(input.provider);
   const key = input.apiKey?.trim() ?? "";
@@ -76,6 +88,11 @@ export async function listModels(input: ListModelsInput, fetchImpl: FetchLike = 
   const baseUrl = normalizeBaseUrl(input.baseUrl) ?? info.baseUrl?.defaultValue;
   if (info.baseUrl?.required && !baseUrl) {
     throw new ValidationError(`Enter the ${info.baseUrl.label.toLowerCase()} first.`, { baseUrl: "Required" });
+  }
+
+  if (info.endpoint) {
+    const body = await getJson(fetchImpl, `${info.endpoint}/models`, { authorization: `Bearer ${key}` }, info.label);
+    return compatibleModels(body).filter((m) => !NON_CHAT.test(m.id));
   }
 
   switch (input.provider) {
@@ -127,13 +144,9 @@ export async function listModels(input: ListModelsInput, fetchImpl: FetchLike = 
     case "ollama":
     case "openai-compatible": {
       const headers: Record<string, string> = key ? { authorization: `Bearer ${key}` } : {};
-      const body = await getJson(fetchImpl, `${baseUrl}/models`, headers, info.label);
-      return arr(body, "data")
-        .map((m) => ({ id: str(m.id), label: str(m.id) }))
-        .filter((m) => m.id)
-        .sort((a, b) => a.id.localeCompare(b.id));
+      return compatibleModels(await getJson(fetchImpl, `${baseUrl}/models`, headers, info.label));
     }
-    case "azure":
+    default:
       // Azure calls a deployment the admin created; there is no portable way to list them with a data-plane key.
       return [];
   }

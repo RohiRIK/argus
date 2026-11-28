@@ -100,7 +100,27 @@ export const aiConfigService = {
     return vaultService.get(aiKeyName(provider));
   },
 
+  /** Throws until an admin has accepted the current experimental-feature notice. */
+  assertNoticeAccepted(): void {
+    if (this.get().notice?.version !== AI_NOTICE_VERSION) {
+      throw new ValidationError("Read and accept the experimental-feature notice before setting up a provider.", {
+        acceptNotice: "Required",
+      });
+    }
+  },
+
+  /** Record that an admin accepted the current notice; this unlocks provider setup. */
+  acceptNotice(actor: string): AiConfig {
+    const prev = this.get();
+    if (prev.notice?.version === AI_NOTICE_VERSION) return prev;
+    const next: AiConfig = { ...prev, notice: { version: AI_NOTICE_VERSION, acceptedAt: new Date().toISOString(), acceptedBy: actor } };
+    writeConfig(next);
+    auditDao.record({ action: "ai.notice_accepted", provider: AI_INTEGRATION, outcome: "success", detail: { actor, noticeVersion: AI_NOTICE_VERSION } });
+    return next;
+  },
+
   saveProvider(input: SaveProviderInput, actor: string): AiConfig {
+    this.assertNoticeAccepted();
     const info = aiProviderInfo(input.provider);
     const baseUrl = normalizeBaseUrl(input.baseUrl ?? undefined) ?? info.baseUrl?.defaultValue ?? null;
     if (info.baseUrl?.required && !baseUrl) {
