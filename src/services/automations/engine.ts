@@ -357,8 +357,10 @@ export async function runAutomationPolicy(
     let webhookDelivered = false;
     let webhookError: string | null = null;
 
-    const mutedWindow = isMuted(maintenanceWindowsDao.list(), now(), s.timezone || "UTC");
-    if (shouldNotify && !mutedWindow) {
+    // isMuted returns { muted, reason }; testing the object itself muted every notification.
+    const mute = isMuted(maintenanceWindowsDao.list(), now(), s.timezone || "UTC");
+    if (shouldNotify && mute.muted) log("info", `Notification muted by maintenance window "${mute.reason}"`);
+    if (shouldNotify && !mute.muted) {
       const resolver = deps.resolveRecipients ?? resolveJobRecipients;
       const resolved = await resolver({
         directRecipients: policy.recipients,
