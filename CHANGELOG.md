@@ -6,6 +6,28 @@ All notable changes to Argus are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+- **Daily database backups** — Argus snapshots its whole SQLite database every day at
+  03:17 (Argus timezone) with `VACUUM INTO`, and before applying migrations on an upgrade.
+  A snapshot missed while the host was off is taken shortly after the next start.
+  Snapshots go to `backups/` next to the database (`/app/data/backups/` in Docker), mode
+  0600; the newest 7 daily ones are kept (`ARGUS_BACKUP_KEEP`, `ARGUS_BACKUP_DIR`).
+  `bun run db:backup` takes one now, `--list` lists them. Restore steps in `INSTALL.md`.
+- **Off-server backup copies** — Settings → Backups can upload each snapshot to Amazon S3,
+  S3-compatible storage (Cloudflare R2, Backblaze B2, Wasabi, MinIO) or Azure Blob Storage.
+  Credentials (S3 access key, Azure SAS token) live in the vault and only need write
+  access; Argus never lists, reads or deletes remote objects. Copies are encrypted before
+  upload by default with a key derived from `ARGUS_MASTER_KEY`
+  (`bun run db:backup --decrypt` to restore). The page also lists local snapshots and has
+  **Back up now**. New admin-only API: `GET/POST /api/db-backups`,
+  `PUT/DELETE /api/db-backups/remote`, `POST /api/db-backups/remote/test`.
+- **History retention for every history table** — after the daily snapshot, report runs
+  (with logs and row snapshots), closed alert incidents, automation runs and AI
+  investigation runs older than Settings → Data retention are deleted; the audit log keeps at
+  least 365 days. Unfinished runs, the newest run of each job, automation runs that can
+  still be rolled back and investigations with a pending proposal are always kept.
+  Previously only baselines and row snapshots were pruned.
+
 ### Security
 - **Sign out sessions on password change** — changing your password ends your sessions on
   every other browser and device (this one stays signed in). Admin password resets,

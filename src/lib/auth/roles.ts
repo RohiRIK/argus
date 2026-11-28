@@ -53,6 +53,8 @@ const RULES: readonly Rule[] = [
   { test: /^\/api\/users(\/|$)/, role: "admin" },
   { test: /^\/api\/vault(\/|$)/, role: "admin" },
   { test: /^\/api\/backup$/, role: "admin" },
+  // Database snapshots hold every record (and the encrypted vault); remote storage keys.
+  { test: /^\/api\/db-backups(\/|$)/, role: "admin" },
   { test: new RegExp(`^/api/integrations/${ANY_ID}/(authorize|consent-url|cert|deploy|connect|disconnect|grant|test)(/|$)`), role: "admin" },
   { test: new RegExp(`^/api/integrations/${ANY_ID}/`), methods: ["POST", "PUT", "PATCH", "DELETE"], role: "admin" },
   { test: /^\/api\/settings(\/|$)/, methods: ["POST", "PUT", "PATCH", "DELETE"], role: "admin" },

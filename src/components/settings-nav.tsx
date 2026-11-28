@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { IconSettings, IconPlug, IconUsers, IconSpark } from "@/components/icons";
+import { IconSettings, IconPlug, IconUsers, IconSpark, IconCloud } from "@/components/icons";
 import { cn } from "@/lib/utils";
 
 const TABS = [
@@ -10,6 +10,7 @@ const TABS = [
   { href: "/settings/recipients", label: "Recipients", icon: IconUsers, exact: false },
   { href: "/settings/integrations", label: "Integrations", icon: IconPlug, exact: false },
   { href: "/settings/ai", label: "AI", icon: IconSpark, exact: false },
+  { href: "/settings/backups", label: "Backups", icon: IconCloud, exact: false },
 ];
 
 export function SettingsNav() {

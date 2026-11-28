@@ -15,6 +15,10 @@ const envSchema = z.object({
   // 8100 = the hundred eyes of Argus Panoptes (Ovid). Override with PORT.
   PORT: z.coerce.number().int().positive().default(8100),
   ARGUS_DB_PATH: z.string().min(1).default("./data/argus.db"),
+  // Whole-database snapshots (src/services/db-backup.ts). Default: backups/ next to the DB.
+  ARGUS_BACKUP_DIR: z.string().optional(),
+  // How many daily snapshots to keep (pre-migrate and manual snapshots keep 3 each).
+  ARGUS_BACKUP_KEEP: z.coerce.number().int().min(1).max(365).default(7),
   // Max scheduled jobs allowed to run Graph queries simultaneously. Caps the
   // burst when many jobs share a fire time (e.g. all "daily" at 08:00) so the
   // tenant isn't throttled. Excess runs queue. See scheduler runQueue.

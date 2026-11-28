@@ -44,7 +44,8 @@ To make one yourself:
 export ARGUS_MASTER_KEY=$(openssl rand -hex 32)
 ```
 
-> ⚠️ If the key is lost, every stored credential becomes **irrecoverable**. Back up `.env`.
+> ⚠️ If the key is lost, every stored credential becomes **irrecoverable**, and database
+> snapshots can't be restored with their credentials. Back up `.env` somewhere other than the server.
 
 All other secrets (Entra ID tenant/client IDs, private key / secret, mailbox address) are configured in **Settings → Integrations** and stored encrypted in SQLite — never in `.env`.
 
@@ -148,6 +149,8 @@ else can reach.
 | `PORT` | `8100` | HTTP port (`8101` for `dev:isolated` / `start:dev`) |
 | `ARGUS_ENV` | `production` | Runtime label (`production` \| `staging` \| `dev`) shown in `/api/health` & sidebar badge |
 | `ARGUS_DB_PATH` | `./data/argus.db` | SQLite file path |
+| `ARGUS_BACKUP_DIR` | `backups/` next to the DB | Where database snapshots are written |
+| `ARGUS_BACKUP_KEEP` | `7` | Daily snapshots to keep (pre-migration and manual: 3 each) |
 | `ARGUS_MAX_CONCURRENT_RUNS` | `4` | Max scheduled jobs running Graph queries at once |
 | `ARGUS_AUTH_MODE` | `access-key` | Sign-in required (username + password); `off` only on an unreachable host |
 | `ARGUS_BIND` | `0.0.0.0` | Docker Compose only: host interface the port is published on |
@@ -155,6 +158,63 @@ else can reach.
 | `ARGUS_TLS_HOSTNAMES` | — | Extra names/IPs for the self-signed certificate (comma separated) |
 | `ARGUS_TLS_CERT_FILE` / `ARGUS_TLS_KEY_FILE` | — | Your own PEM certificate and key (both or neither) |
 | `ARGUS_INTERNAL_PORT` | `8180` | Container: loopback port of the app behind the HTTPS front |
+
+---
+
+## Backups and history retention
+
+Argus snapshots its whole database every day at **03:17** (Argus timezone) with SQLite
+`VACUUM INTO`, and again before applying migrations on an upgrade. If the host was off at
+03:17, the missed snapshot is taken two minutes after the next start. Snapshots land in
+`backups/` next to the database (in Docker: inside the `argus-data` volume, at
+`/app/data/backups/`), as `argus-<UTC time>-<daily|pre-migrate|manual>.db`, readable only
+by the Argus user. The newest 7 daily snapshots are kept (`ARGUS_BACKUP_KEEP`).
+
+```bash
+docker exec argus bun run db:backup          # take one now
+docker exec argus bun run db:backup --list   # list snapshots
+docker cp argus:/app/data/backups ./argus-backups   # copy them off the host
+```
+
+A snapshot in the same volume does not survive losing the volume or the disk. Turn on an
+**off-server copy** (below), copy `backups/` elsewhere yourself, or point `ARGUS_BACKUP_DIR`
+at a mounted backup location.
+Vault values inside a snapshot are still encrypted, so a snapshot only restores with the
+**same `ARGUS_MASTER_KEY`**: keep the key somewhere other than the server.
+
+**Restore:** stop Argus, replace the database file with the snapshot, delete any
+`argus.db-wal` and `argus.db-shm` next to it, and start Argus with the same master key.
+
+### Off-server copy (S3, S3-compatible, Azure Blob)
+
+**Settings → Backups → Off-server copy** uploads each snapshot (daily and *Back up now*) to
+storage you own. You create the storage and a credential on the provider's side; Argus
+stores that credential encrypted in its vault and uses it only to **write** new objects. It
+never lists, reads or deletes, so the credential can be write-only and a compromised Argus
+can't wipe your backups. Expire old copies with the provider's lifecycle rules.
+
+| Storage | On the provider's side | In Argus |
+|---------|------------------------|----------|
+| Amazon S3 | A bucket (versioning on) and an IAM user/role whose policy allows only `s3:PutObject` on `arn:aws:s3:::BUCKET/PREFIX*`; create an access key | Bucket, region, access key ID, secret access key |
+| S3-compatible (Cloudflare R2, Backblaze B2, Wasabi, MinIO…) | A bucket and an access key that can write objects to it | Endpoint URL, bucket, region (`auto` for R2), access key ID, secret |
+| Azure Blob Storage | A storage account and container; on the container, a SAS token with only **Create** + **Write** and an expiry you will renew | Container URL and SAS token (or the Blob SAS URL in one field) |
+
+Copies are **encrypted before upload** by default (AES-256-GCM, key derived from
+`ARGUS_MASTER_KEY`), so the provider never sees the data. They are named
+`<prefix>argus-<time>-<kind>.db.enc`. To restore one: download it, then
+`bun run db:backup --decrypt argus-….db.enc argus.db` on a machine with the same master key,
+and follow the restore steps above. **Save and test** writes a small
+`argus-connection-test.txt` to check the settings. Every upload is in the audit log
+(`backup.remote_upload`), and a failed one shows on the Backups page.
+
+### History retention
+
+Right after the snapshot, history older than **Settings → Data retention** (default 90 days) is
+deleted: report runs and their logs, closed alert incidents, automation runs and AI
+investigation runs. The audit log is kept at least 365 days. Never deleted: unfinished
+runs, the newest run of each job, automation runs that still hold a change you can roll
+back, and investigations with a proposal waiting for approval. Each pass is recorded in the
+audit log (`maintenance.backup`, `maintenance.retention`).
 
 ---
 
