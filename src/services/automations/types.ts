@@ -36,6 +36,8 @@ export interface AutomationGraphTransport {
   delete(path: string): Promise<{ latencyMs: number }>;
 }
 
+export const LEGACY_ENTRA_DEVICE_DELETE_ACTION = "delete_stale_entra_device";
+
 export interface PlannedAutomationAction {
   targetType: string;
   targetId: string;
@@ -43,6 +45,8 @@ export interface PlannedAutomationAction {
   actionType: string;
   reason: string;
   beforeState: Record<string, unknown>;
+  /** Report this finding without applying a change, even in Enforce. */
+  reportOnly?: boolean;
   /** Expected state after remediation (populated during plan for What-If preview, refined during apply). */
   plannedAfterState?: Record<string, unknown>;
   /** Optional declarative Graph mutation payload if `applyAction` wants metadata, or rollback spec. */

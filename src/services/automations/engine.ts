@@ -38,7 +38,7 @@ import { templatesDao } from "@/db/dao/templates";
 import { AUTOMATION_TEMPLATE_TYPE } from "@/services/report-engine/automation-template";
 import { effectiveSender } from "@/services/graph/capabilities";
 import { deliveryPreflight } from "@/services/job-readiness";
-import type { AutomationGraphTransport } from "./types";
+import { LEGACY_ENTRA_DEVICE_DELETE_ACTION, type AutomationGraphTransport } from "./types";
 
 export interface AutomationEngineDeps {
   transport?: AutomationGraphTransport;
@@ -173,8 +173,9 @@ export async function runAutomationPolicy(
 
     // 2. Blast-Radius Circuit Breaker check before any Graph write occurs.
     const maxActions = Math.max(1, policy.maxActionsPerRun || 25);
-    if (effectiveMode === "enforce" && planResult.actions.length > maxActions) {
-      const msg = `Circuit breaker halted ENFORCE run: ${planResult.actions.length} planned actions exceed policy maxActionsPerRun (${maxActions}). Review the planned snapshot or raise maxActionsPerRun.`;
+    const enforceableCount = planResult.actions.filter((action) => !action.reportOnly).length;
+    if (effectiveMode === "enforce" && enforceableCount > maxActions) {
+      const msg = `Circuit breaker halted ENFORCE run: ${enforceableCount} planned actions exceed policy maxActionsPerRun (${maxActions}). Review the planned snapshot or raise maxActionsPerRun.`;
       log("error", msg);
       for (const planned of planResult.actions) {
         actionBuffer.push({
@@ -190,7 +191,7 @@ export async function runAutomationPolicy(
           beforeState: planned.beforeState,
           afterState: planned.plannedAfterState ?? null,
           rollbackPayload: planned.rollbackPayload ?? null,
-          errorMessage: "Halted by maxActionsPerRun circuit breaker",
+          errorMessage: planned.reportOnly ? null : "Halted by maxActionsPerRun circuit breaker",
           createdAt: now().toISOString(),
         });
       }
@@ -236,6 +237,24 @@ export async function runAutomationPolicy(
     } else {
       // ENFORCE mode: apply each planned action sequentially, recording before/after + rollback payloads.
       for (const planned of planResult.actions) {
+        if (planned.reportOnly) {
+          actionBuffer.push({
+            id: crypto.randomUUID(),
+            runId: runRow.id,
+            policyId: policy.id,
+            targetType: planned.targetType,
+            targetId: planned.targetId,
+            targetLabel: planned.targetLabel,
+            actionType: planned.actionType,
+            status: "skipped",
+            reason: planned.reason,
+            beforeState: planned.beforeState,
+            afterState: null,
+            rollbackPayload: null,
+            createdAt: now().toISOString(),
+          });
+          continue;
+        }
         const applyStart = performance.now();
         try {
           const applied = await def.apply(transport, planned, policy.params);
@@ -469,6 +488,12 @@ export async function rollbackAutomationAction(
   if (!action) throw new NotFoundError(`Automation action ${actionId} not found`);
   if (action.status !== "applied") {
     throw new ConflictError(`Only "applied" actions can be rolled back (current status: ${action.status})`);
+  }
+  // Old device deletes recorded a restore instruction without verifying a soft delete.
+  if (action.actionType === LEGACY_ENTRA_DEVICE_DELETE_ACTION) {
+    throw new ValidationError(
+      "Argus did not verify recovery for this historical Entra device deletion. Check Microsoft Entra's deleted devices before attempting manual recovery.",
+    );
   }
   if (!action.rollbackPayload) {
     throw new ValidationError(`Action "${action.actionType}" does not have a reversible Graph rollback payload`);

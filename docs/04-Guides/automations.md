@@ -51,6 +51,14 @@ rollback request (re-enable a user, restore from the recycle bin, re-add / remov
 restore a policy state, re-assign licenses). Intune retire and expired-secret removal have no
 rollback payload and cannot be undone.
 
+Argus no longer deletes Entra devices in Stale Device Lifecycle Hygiene. Existing thresholds
+continue to produce report-only findings in Audit and Enforce, without consuming the Enforce change
+limit. Intune retire is unchanged. Historical Entra deletions may have been permanent; a stored
+rollback payload is not evidence of recovery. Argus does not replay those payloads. Follow
+[Microsoft’s recovery guidance](https://learn.microsoft.com/en-us/entra/identity/devices/concept-soft-delete-devices#restore-a-soft-deleted-device)
+to verify a device is listed as soft-deleted before attempting manual recovery. The Entra findings
+require only `Device.Read.All`; this update does not revoke any existing Graph grants.
+
 ## 5. Catalog
 
 | Automation | Category | Risk | Changes | Rollback |
@@ -68,7 +76,7 @@ rollback payload and cannot be undone.
 | Stale & Unredeemed B2B Guest Cleanup | identity | medium | Disables stale / unredeemed guests | Re-enable |
 | Expired App Secret Cleanup | governance | low | Removes expired client secrets | None (secret is gone) |
 | Ownerless M365 Group Custodian | governance | low | Assigns a fallback owner | Remove owner |
-| Stale Device Lifecycle Hygiene | devices | medium | Retires stale Intune devices, soft-deletes stale Entra devices | Entra restore only |
+| Stale Device Lifecycle Hygiene | devices | medium | Retires stale Intune devices; reports stale Entra devices without deleting them | None |
 | Leaver Offboarding | identity | high | Disables + revokes sessions once `employeeLeaveDateTime` passed | Re-enable |
 | Inactive Member Account Disable | identity | high | Disables members with no sign-in for N days (default 90) | Re-enable |
 | Disabled Account Cleanup | identity | high | Soft-deletes disabled accounts idle N days (default 180) | Restore (30 days) |

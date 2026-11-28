@@ -797,16 +797,16 @@ export const ownerlessM365GroupAutomation: AutomationDefinition = {
 export const staleDeviceHygieneAutomation: AutomationDefinition = {
   apiVersion: "argus.automation/v1",
   id: "stale-device-hygiene",
-  version: "1.0.0",
+  version: "1.1.0",
   name: "Stale Intune & Entra Device Lifecycle Hygiene",
   category: "devices",
   riskLevel: "medium",
   description:
-    "Retires stale Intune managed devices inactive beyond N days and soft-deletes abandoned cloud-only Entra device records while automatically protecting Autopilot (ZTDID) and Hybrid AD-synced endpoints.",
+    "Retires stale Intune managed devices and reports stale cloud Entra device records without deleting them. Autopilot and on-premises-synced Entra devices are excluded from the Entra findings.",
   requiredPermissions: [
     "DeviceManagementManagedDevices.ReadWrite.All",
     "DeviceManagementManagedDevices.PrivilegedOperations.All",
-    "Device.ReadWrite.All",
+    "Device.Read.All",
   ],
   recommendedSchedule: "weekly",
   recommendedMode: "audit",
@@ -825,9 +825,9 @@ export const staleDeviceHygieneAutomation: AutomationDefinition = {
     },
     {
       key: "deleteEntraAfterDays",
-      label: "Soft-Delete Cloud Entra Devices Inactive > N Days",
+      label: "Report Cloud Entra Devices Inactive > N Days",
       type: "number",
-      description: "Soft-delete Entra device objects inactive beyond N days (skips Autopilot & on-prem synced).",
+      description: "Report inactive Entra devices without deleting them in Audit or Enforce (0 to skip Entra findings).",
       defaultValue: 180,
     },
     {
@@ -846,6 +846,7 @@ export const staleDeviceHygieneAutomation: AutomationDefinition = {
 
     const actions: PlannedAutomationAction[] = [];
     let evaluated = 0;
+    let entraFindings = 0;
 
     if (retireDays >= 30) {
       try {
@@ -910,24 +911,19 @@ export const staleDeviceHygieneAutomation: AutomationDefinition = {
         const staleDays = daysSinceIso(dev.approximateLastSignInDateTime);
         if (staleDays !== null && staleDays >= deleteDays) {
           const label = dev.displayName ?? dev.deviceId ?? dev.id;
+          entraFindings++;
           actions.push({
             targetType: "entraDevice",
             targetId: dev.id,
             targetLabel: `${label} (${dev.operatingSystem ?? "Entra"})`,
-            actionType: "delete_stale_entra_device",
-            reason: `Cloud Entra device inactive for ${staleDays} days (threshold: ${deleteDays}d)`,
+            actionType: "report_stale_entra_device",
+            reportOnly: true,
+            reason: `Cloud Entra device inactive for ${staleDays} days (threshold: ${deleteDays}d). Report only: deletion is disabled because recovery is not guaranteed.`,
             beforeState: {
               id: dev.id,
               deviceId: dev.deviceId ?? null,
               displayName: dev.displayName ?? null,
               approximateLastSignInDateTime: dev.approximateLastSignInDateTime ?? null,
-            },
-            plannedAfterState: { deletedToRecycleBin: true },
-            rollbackPayload: {
-              method: "POST",
-              path: `/directory/deletedItems/${dev.id}/restore`,
-              body: {},
-              description: `Restore soft-deleted Entra device "${label}" from 30-day recycle bin`,
             },
             meta: { stage: "entra" },
           });
@@ -940,20 +936,21 @@ export const staleDeviceHygieneAutomation: AutomationDefinition = {
       summary:
         actions.length === 0
           ? `Evaluated ${evaluated} endpoint(s); zero stale devices exceeded cleanup thresholds.`
-          : `Identified ${actions.length} stale endpoint(s) across ${evaluated} evaluated device(s).`,
+          : `Evaluated ${evaluated} endpoint(s): ${actions.length - entraFindings} Intune retire candidate(s), ${entraFindings} Entra report-only finding(s). Entra devices are not deleted.`,
       actions,
     };
   },
 
   async apply(transport, action) {
-    if (action.meta?.stage === "intune") {
-      await transport.post(`/deviceManagement/managedDevices/${action.targetId}/retire`, {});
-      return { afterState: { retired: true }, rollbackPayload: null };
+    if (
+      action.reportOnly ||
+      action.meta?.stage !== "intune" ||
+      action.targetType !== "managedDevice" ||
+      action.actionType !== "retire_intune_device"
+    ) {
+      throw new Error("Only Intune retire actions can be enforced; stale Entra devices are report-only.");
     }
-    await transport.delete(`/devices/${action.targetId}`);
-    return {
-      afterState: { deletedToRecycleBin: true },
-      rollbackPayload: action.rollbackPayload ?? null,
-    };
+    await transport.post(`/deviceManagement/managedDevices/${action.targetId}/retire`, {});
+    return { afterState: { retired: true }, rollbackPayload: null };
   },
 };

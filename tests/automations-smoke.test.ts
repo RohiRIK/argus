@@ -9,8 +9,8 @@ process.env.ARGUS_MASTER_KEY = "0".repeat(64);
 
 const { runMigrations } = await import("../src/db/migrate");
 const { closeDb } = await import("../src/db/client");
-const { automationPoliciesDao, automationActionsDao } = await import("../src/db/dao/automations");
-const { listAutomations, defaultParamsForAutomation } = await import("../src/services/automations/registry");
+const { automationPoliciesDao, automationActionsDao, automationRunsDao } = await import("../src/db/dao/automations");
+const { listAutomations, defaultParamsForAutomation, getAutomation } = await import("../src/services/automations/registry");
 const { runAutomationPolicy, rollbackAutomationAction } = await import("../src/services/automations/engine");
 import type { AutomationGraphTransport } from "../src/services/automations/types";
 
@@ -84,16 +84,20 @@ describe("automation smoke: every catalog automation through the real engine", (
       expect(audit.plannedCount).toBeGreaterThan(0);
       expect(g.writes).toEqual([]);
 
-      // 2. Enforce: applies every planned change without failures.
+      // 2. Enforce: each planned item is applied or explicitly recorded as report-only.
       const enforce = await runAutomationPolicy(policy, { ...quietDeps, transport: g.transport, modeOverride: "enforce" });
       expect(enforce.errorMessage ?? null).toBeNull();
       expect(enforce.status).toBe("success");
       expect(enforce.failedCount).toBe(0);
-      expect(enforce.appliedCount).toBe(enforce.plannedCount);
+      const enforced = automationActionsDao.forRun(enforce.id);
+      expect(enforced).toHaveLength(enforce.plannedCount);
+      expect(enforce.appliedCount).toBe(enforce.plannedCount - enforced.filter((a) =>
+        a.actionType === "report_stale_entra_device" && a.status === "skipped",
+      ).length);
       expect(g.writes.length).toBeGreaterThan(0);
 
       // 3. Rollback: every reversible change rolls back cleanly.
-      const applied = automationActionsDao.forRun(enforce.id).filter((a) => a.status === "applied" && a.rollbackPayload);
+      const applied = enforced.filter((a) => a.status === "applied" && a.rollbackPayload);
       for (const a of applied) {
         const rb = await rollbackAutomationAction(a.id, { transport: g.transport });
         expect(rb.action.status).toBe("rolled_back");
@@ -153,3 +157,100 @@ function FIXTURE(path: string): unknown {
     return [{ id: "obj-1", deviceId: "dev-1", displayName: "W10-PC", operatingSystem: "Windows", approximateLastSignInDateTime: daysAgo(400), physicalIds: [] }];
   return [];
 }
+
+describe("stale Entra device deletion safety", () => {
+  function makePolicy(params: Record<string, unknown> = {}) {
+    return automationPoliciesDao.create({
+      name: "Stale device safety",
+      automationType: "stale-device-hygiene",
+      mode: "enforce",
+      params,
+      scheduleType: "manual",
+      maxActionsPerRun: 1,
+    });
+  }
+
+  test("existing Enforce policies retire Intune devices and only report Entra findings", async () => {
+    const p = makePolicy({ deleteEntraAfterDays: 120, excludedDeviceNames: ["KIOSK"] });
+    const g = fakeGraph((path) => {
+      if (!path.startsWith("/devices?")) return FIXTURE(path);
+      const stale = { approximateLastSignInDateTime: daysAgo(150) };
+      return [
+        { id: "stale-a", ...stale },
+        { id: "stale-b", ...stale },
+        { id: "autopilot", physicalIds: ["[ZTDID]:example"], ...stale },
+        { id: "hybrid", onPremisesSyncEnabled: true, ...stale },
+        { id: "excluded", displayName: "kiosk", ...stale },
+        { id: "recent", approximateLastSignInDateTime: daysAgo(20) },
+      ];
+    });
+
+    const audit = await runAutomationPolicy(p, { ...quietDeps, transport: g.transport, modeOverride: "audit" });
+    expect(audit.status).toBe("drift_detected");
+    expect(g.writes).toEqual([]);
+    const findings = automationActionsDao.forRun(audit.id).filter((a) => a.targetType === "entraDevice");
+    expect(findings.map((a) => a.targetId).sort()).toEqual(["stale-a", "stale-b"]);
+    for (const row of findings) {
+      expect(row).toMatchObject({ actionType: "report_stale_entra_device", status: "planned", afterState: null, rollbackPayload: null });
+      expect(row.reason).toContain("Report only");
+    }
+
+    const enforce = await runAutomationPolicy(p, { ...quietDeps, transport: g.transport });
+    expect(enforce).toMatchObject({ status: "success", plannedCount: 3, appliedCount: 1, failedCount: 0 });
+    expect(enforce.summaryText).toContain("2 Entra report-only finding(s)");
+    expect(g.writes).toEqual(["POST /deviceManagement/managedDevices/md-1/retire"]);
+    const skipped = automationActionsDao.forRun(enforce.id).filter((a) => a.status === "skipped");
+    expect(skipped.map((a) => a.targetId).sort()).toEqual(["stale-a", "stale-b"]);
+    for (const row of skipped) expect(row).toMatchObject({ afterState: null, rollbackPayload: null });
+  });
+
+  test("Entra-only Enforce never writes; zero still skips Entra discovery", async () => {
+    const p = makePolicy({ retireIntuneAfterDays: 0 });
+    const g = fakeGraph(FIXTURE);
+    const run = await runAutomationPolicy(p, { ...quietDeps, transport: g.transport });
+    expect(run).toMatchObject({ plannedCount: 1, appliedCount: 0, failedCount: 0 });
+    expect(automationActionsDao.forRun(run.id)[0]?.status).toBe("skipped");
+    expect(g.writes).toEqual([]);
+
+    const disabled = makePolicy({ retireIntuneAfterDays: 0, deleteEntraAfterDays: 0 });
+    const empty = fakeGraph(FIXTURE);
+    const disabledRun = await runAutomationPolicy(disabled, { ...quietDeps, transport: empty.transport });
+    expect(disabledRun.plannedCount).toBe(0);
+    expect(empty.calls).toEqual([]);
+    expect(empty.writes).toEqual([]);
+  });
+
+  test("direct apply rejects old Entra delete actions even with an Intune stage", async () => {
+    const def = getAutomation("stale-device-hygiene")!;
+    const g = fakeGraph(FIXTURE);
+    await expect(def.apply(g.transport, {
+      targetType: "entraDevice",
+      targetId: "obj-1",
+      targetLabel: "Old PC",
+      actionType: "delete_stale_entra_device",
+      reason: "Legacy plan",
+      beforeState: {},
+      meta: { stage: "intune" },
+    }, {})).rejects.toThrow("Only Intune retire actions can be enforced");
+    expect(g.writes).toEqual([]);
+  });
+
+  test("historical rollback payload is not replayed and its audit record stays intact", async () => {
+    const p = makePolicy();
+    const timestamp = new Date().toISOString();
+    const run = automationRunsDao.create({
+      policyId: p.id, mode: "enforce", trigger: "manual", status: "success", startedAt: timestamp,
+    });
+    const id = crypto.randomUUID();
+    const rollbackPayload = { method: "POST" as const, path: "/directory/deletedItems/obj-1/restore", description: "Old unverified restore" };
+    automationRunsDao.finalize(run.id, { endedAt: timestamp }, [], [{
+      id, runId: run.id, policyId: p.id, targetType: "entraDevice", targetId: "obj-1", targetLabel: "Old PC",
+      actionType: "delete_stale_entra_device", status: "applied", reason: "Legacy run",
+      beforeState: {}, afterState: { deletedToRecycleBin: true }, rollbackPayload, createdAt: timestamp,
+    }]);
+    const g = fakeGraph(FIXTURE);
+    await expect(rollbackAutomationAction(id, { transport: g.transport })).rejects.toThrow("did not verify recovery");
+    expect(g.writes).toEqual([]);
+    expect(automationActionsDao.findById(id)).toMatchObject({ status: "applied", rollbackPayload });
+  });
+});
