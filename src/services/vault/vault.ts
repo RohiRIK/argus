@@ -13,6 +13,8 @@ const SECRET_KEYS = new Set<string>([
   "clientPrivateKey",
   "auto_clientSecret",
   "auto_clientPrivateKey",
+  "agent_clientSecret",
+  "agent_clientPrivateKey",
 ]);
 
 export interface MaskedEntry {
@@ -100,19 +102,29 @@ export const vaultService = {
     );
   },
 
+  /** Authentication mode of a dedicated Entra app (`auto_`, `agent_` vault prefix). */
+  appAuthMode(prefix: string): "certificate" | "secret" | "none" {
+    if (this.has(`${prefix}clientPrivateKey`) && this.has(`${prefix}certThumbprintX5t`)) return "certificate";
+    if (this.has(`${prefix}clientSecret`)) return "secret";
+    return "none";
+  },
+
+  /** True when a dedicated Entra app's credentials are stored (tenant falls back to the reporting tenant). */
+  isAppConfigured(prefix: string): boolean {
+    return (
+      (this.has(`${prefix}tenantId`) || this.has("tenantId")) &&
+      this.has(`${prefix}clientId`) &&
+      this.appAuthMode(prefix) !== "none"
+    );
+  },
+
   /** Authentication mode for the dedicated Microsoft 365 Automation integration. */
   automationAuthMode(): "certificate" | "secret" | "none" {
-    if (this.has("auto_clientPrivateKey") && this.has("auto_certThumbprintX5t")) return "certificate";
-    if (this.has("auto_clientSecret")) return "secret";
-    return "none";
+    return this.appAuthMode("auto_");
   },
 
   /** True when dedicated Automation Entra app credentials are stored in the vault. */
   isAutomationConfigured(): boolean {
-    return (
-      (this.has("auto_tenantId") || this.has("tenantId")) &&
-      this.has("auto_clientId") &&
-      this.automationAuthMode() !== "none"
-    );
+    return this.isAppConfigured("auto_");
   },
 };

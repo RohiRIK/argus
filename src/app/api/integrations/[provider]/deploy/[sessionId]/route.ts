@@ -1,6 +1,6 @@
 import { pollDeploySession } from "@/services/graph/provisioner";
 import { pollAutomationDeploySession } from "@/services/graph/automation-provisioner";
-import { AUTOMATION_PROVIDER } from "@/services/graph/automation-client";
+import { dedicatedApp } from "@/services/graph/dedicated-apps";
 import { ok, fail } from "@/lib/api";
 import { ValidationError } from "@/lib/errors";
 
@@ -12,7 +12,7 @@ type Ctx = { params: Promise<{ provider: string; sessionId: string }> };
 export async function GET(_req: Request, { params }: Ctx) {
   try {
     const { provider, sessionId } = await params;
-    if (provider === AUTOMATION_PROVIDER) {
+    if (dedicatedApp(provider)) {
       return ok(await pollAutomationDeploySession(sessionId));
     }
     if (provider !== "microsoft365") {

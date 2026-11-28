@@ -1,5 +1,6 @@
 import { adminConsentUrl } from "@/services/graph/permissions-grant";
-import { AUTOMATION_PROVIDER } from "@/services/graph/automation-client";
+import { dedicatedApp } from "@/services/graph/dedicated-apps";
+import { appVaultKeys } from "@/services/graph/entra-apps";
 import { getPublicOrigin } from "@/lib/request-origin";
 import { vaultService } from "@/services/vault/vault";
 import { ok, fail } from "@/lib/api";
@@ -13,11 +14,13 @@ type Ctx = { params: Promise<{ provider: string }> };
 export async function GET(req: Request, { params }: Ctx) {
   try {
     const { provider } = await params;
-    if (provider === AUTOMATION_PROVIDER) {
-      const tenantId = vaultService.get("auto_tenantId") ?? vaultService.get("tenantId");
-      const clientId = vaultService.get("auto_clientId");
+    const app = dedicatedApp(provider);
+    if (app) {
+      const keys = appVaultKeys(app.profile);
+      const tenantId = vaultService.get(keys.tenantId) ?? vaultService.get("tenantId");
+      const clientId = vaultService.get(keys.clientId);
       if (!tenantId || !clientId) {
-        throw new ValidationError("Save Automation Tenant ID and Client ID first.");
+        throw new ValidationError(`Save the ${app.profile.label} Tenant ID and Client ID first.`);
       }
       const origin = getPublicOrigin(req);
       return ok({ url: adminConsentUrl(tenantId, clientId, `${origin}/settings/integrations`) });

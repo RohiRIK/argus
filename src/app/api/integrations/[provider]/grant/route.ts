@@ -1,8 +1,5 @@
 import { grantMissingPermissions } from "@/services/graph/permissions-grant";
-import {
-  AUTOMATION_PROVIDER,
-  grantAutomationMissingPermissions,
-} from "@/services/graph/automation-client";
+import { dedicatedApp } from "@/services/graph/dedicated-apps";
 import { ok, fail } from "@/lib/api";
 import { ValidationError } from "@/lib/errors";
 
@@ -14,9 +11,8 @@ type Ctx = { params: Promise<{ provider: string }> };
 export async function POST(_req: Request, { params }: Ctx) {
   try {
     const { provider } = await params;
-    if (provider === AUTOMATION_PROVIDER) {
-      return ok(await grantAutomationMissingPermissions());
-    }
+    const app = dedicatedApp(provider);
+    if (app) return ok(await app.grantMissingPermissions());
     if (provider !== "microsoft365") {
       throw new ValidationError(
         "Permission grant is only supported for microsoft365 and microsoft365-automation",

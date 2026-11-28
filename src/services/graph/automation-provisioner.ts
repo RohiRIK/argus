@@ -3,13 +3,9 @@ import { hasMasterKey } from "@/config/env";
 import { vaultService } from "@/services/vault/vault";
 import { generateSelfSignedCert } from "./cert";
 import { mapScopesToRoleIds, buildRequiredResourceAccess, GRAPH_APP_ID } from "./permissions-grant";
-import {
-  AUTOMATION_PROVIDER,
-  clearAutomationTokenCache,
-  resetAutomationGraphClient,
-  requiredAutomationScopes,
-  testAutomationConnection,
-} from "./automation-client";
+import { automationApp, type testAutomationConnection } from "./automation-client";
+import type { EntraAppClient } from "./entra-app-client";
+import { appVaultKeys } from "./entra-apps";
 import { auditDao } from "@/db/dao/audit";
 import { AUTHORIZE_CALLBACK_PATH, isAlreadyAssignedError } from "@/lib/graph-consent";
 import { NotFoundError, VaultError, ValidationError } from "@/lib/errors";
@@ -65,6 +61,8 @@ export interface AutomationDeploySnapshot {
 }
 
 interface InternalAutomationDeploySession extends AutomationDeploySnapshot {
+  /** Which dedicated app is being deployed (automation or AI agents). */
+  app: EntraAppClient;
   appName: string;
   scopeMode: "all" | "active";
   redirectUri: string;
@@ -94,7 +92,8 @@ function store(): Map<string, InternalAutomationDeploySession> {
   return g.__argusAutomationDeploySessions;
 }
 
-function initialSteps(mode: "create" | "upgrade"): AutomationDeployStep[] {
+function initialSteps(mode: "create" | "upgrade", app: EntraAppClient): AutomationDeployStep[] {
+  const name = app.profile.readOnly ? "AI Agents" : "Automation";
   return [
     {
       id: "login",
@@ -108,12 +107,16 @@ function initialSteps(mode: "create" | "upgrade"): AutomationDeployStep[] {
       id: "app",
       label:
         mode === "upgrade"
-          ? "Attach certificate to Automation App Registration"
-          : "Create isolated Automation App Registration",
+          ? `Attach certificate to ${name} App Registration`
+          : `Create isolated ${name} App Registration`,
       status: "pending",
     },
     { id: "sp", label: "Provision Enterprise Service Principal", status: "pending" },
-    { id: "grants", label: "Grant scoped Graph remediation permissions", status: "pending" },
+    {
+      id: "grants",
+      label: app.profile.readOnly ? "Grant read-only Graph permissions" : "Grant scoped Graph remediation permissions",
+      status: "pending",
+    },
     { id: "vault", label: "Encrypt keys in isolated vault & verify auth", status: "pending" },
   ];
 }
@@ -147,20 +150,23 @@ export async function startAutomationDeploySession(
     scopeMode?: "all" | "active";
     origin?: string;
     req?: Request;
+    /** The dedicated app to deploy; the Automation app by default. */
+    app?: EntraAppClient;
   },
   deps: AutomationProvisionerDeps = {},
 ): Promise<AutomationDeploySnapshot> {
+  const app = opts.app ?? automationApp;
   if (!hasMasterKey()) {
-    throw new VaultError("ARGUS_MASTER_KEY must be set before deploying Automation to Microsoft 365");
+    throw new VaultError(`ARGUS_MASTER_KEY must be set before deploying ${app.profile.label}`);
   }
   const mode = opts.mode ?? "create";
-  if (mode === "upgrade" && !vaultService.get("auto_clientId")) {
-    throw new ValidationError("No existing Automation Client ID in vault to upgrade");
+  if (mode === "upgrade" && !vaultService.get(appVaultKeys(app.profile).clientId)) {
+    throw new ValidationError(`No existing ${app.profile.label} Client ID in vault to upgrade`);
   }
 
   const origin = opts.origin ?? (opts.req ? getPublicOrigin(opts.req) : "http://localhost:8100");
   const redirectUri = `${origin}${AUTHORIZE_CALLBACK_PATH}`;
-  const appName = opts.appName?.trim() || "Argus M365 Automation";
+  const appName = opts.appName?.trim() || app.profile.defaultAppName;
   const f = deps.fetch ?? fetch;
 
   const res = await f("https://login.microsoftonline.com/organizations/oauth2/v2.0/devicecode", {
@@ -192,13 +198,14 @@ export async function startAutomationDeploySession(
     id: crypto.randomUUID(),
     mode,
     phase: "awaiting_login",
-    steps: initialSteps(mode),
+    steps: initialSteps(mode, app),
     deviceCode: {
       userCode: body.user_code,
       verificationUri: body.verification_uri,
       expiresAt: new Date(now + expiresIn * 1000).toISOString(),
       intervalSec,
     },
+    app,
     appName,
     scopeMode: opts.scopeMode ?? "active",
     redirectUri,
@@ -244,7 +251,9 @@ async function runAutomationProvisioningPipeline(
 ): Promise<void> {
   const f = deps.fetch ?? fetch;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const probe = deps.testConnection ?? testAutomationConnection;
+  const app = session.app;
+  const keys = appVaultKeys(app.profile);
+  const probe = deps.testConnection ?? app.testConnection;
 
   const must = async (path: string, init?: RequestInit) => {
     const r = await graphReq(f, accessToken, path, init);
@@ -297,7 +306,7 @@ async function runAutomationProvisioningPipeline(
       throw new GraphStepError("Microsoft Graph service principal not found in tenant", graphSpRes.correlationId);
     }
 
-    const scopes = await requiredAutomationScopes({ activeOnly: session.scopeMode === "active" });
+    const scopes = await app.requiredScopes({ activeOnly: session.scopeMode === "active" });
     const roles = mapScopesToRoleIds(graphSp.appRoles ?? [], scopes);
     const keyCredential = {
       type: "AsymmetricX509Cert",
@@ -309,7 +318,7 @@ async function runAutomationProvisioningPipeline(
     let appId = "";
     let appDisplayName = session.appName;
     if (session.mode === "upgrade") {
-      const existingClientId = (vaultService.get("auto_clientId") ?? "").trim().replace(/'/g, "''");
+      const existingClientId = (vaultService.get(keys.clientId) ?? "").trim().replace(/'/g, "''");
       const existingRes = await must(
         `/applications?$filter=appId eq '${existingClientId}'&$select=id,appId,displayName,keyCredentials,requiredResourceAccess`,
       );
@@ -327,7 +336,7 @@ async function runAutomationProvisioningPipeline(
             }>
           | undefined
       )?.[0];
-      if (!existing) throw new GraphStepError(`Existing Automation App ${existingClientId} not found`);
+      if (!existing) throw new GraphStepError(`Existing ${app.profile.label} app ${existingClientId} not found`);
 
       const mergedRra = buildRequiredResourceAccess(
         existing.requiredResourceAccess ?? [],
@@ -378,7 +387,7 @@ async function runAutomationProvisioningPipeline(
       }
       await sleep(1000);
     }
-    if (!spId) throw new GraphStepError("Failed to provision Enterprise Service Principal for Automation app");
+    if (!spId) throw new GraphStepError(`Failed to provision Enterprise Service Principal for the ${app.profile.label} app`);
     setStep(session, "sp", { status: "done", detail: `Service Principal ${spId}` });
 
     activeStep = "grants";
@@ -406,20 +415,20 @@ async function runAutomationProvisioningPipeline(
     const missingScopes = scopes.filter((s) => !granted.includes(s));
     setStep(session, "grants", {
       status: "done",
-      detail: `${granted.length}/${scopes.length} Automation scopes granted`,
+      detail: `${granted.length}/${scopes.length} ${app.profile.label} scopes granted`,
     });
 
     activeStep = "vault";
     setStep(session, "vault", { status: "running" });
-    vaultService.set("auto_tenantId", org.id);
-    vaultService.set("auto_clientId", appId);
-    vaultService.set("auto_clientPrivateKey", cert.privateKeyPem);
-    vaultService.set("auto_certThumbprint", cert.thumbprintSha1Hex);
-    vaultService.set("auto_certThumbprintX5t", cert.x5t);
-    vaultService.set("auto_certPublicPem", cert.certPem);
-    vaultService.set("auto_certExpiresAt", cert.notAfterIso);
-    clearAutomationTokenCache();
-    resetAutomationGraphClient();
+    vaultService.set(keys.tenantId, org.id);
+    vaultService.set(keys.clientId, appId);
+    vaultService.set(keys.clientPrivateKey, cert.privateKeyPem);
+    vaultService.set(keys.certThumbprint, cert.thumbprintSha1Hex);
+    vaultService.set(keys.certThumbprintX5t, cert.x5t);
+    vaultService.set(keys.certPublicPem, cert.certPem);
+    vaultService.set(keys.certExpiresAt, cert.notAfterIso);
+    app.clearTokenCache();
+    app.resetGraphClient();
 
     let verifiedOk = false;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -433,7 +442,7 @@ async function runAutomationProvisioningPipeline(
 
     auditDao.record({
       action: session.mode === "upgrade" ? "automation_cert_upgrade" : "automation_one_click_deploy",
-      provider: AUTOMATION_PROVIDER,
+      provider: app.profile.provider,
       outcome: missingScopes.length === 0 ? "success" : "partial",
       detail: {
         tenantId: org.id,
@@ -477,7 +486,7 @@ async function runAutomationProvisioningPipeline(
     session.correlationId = cid;
     auditDao.record({
       action: session.mode === "upgrade" ? "automation_cert_upgrade" : "automation_one_click_deploy",
-      provider: AUTOMATION_PROVIDER,
+      provider: app.profile.provider,
       outcome: "error",
       detail: { step: activeStep, error: message, ...(cid ? { correlationId: cid } : {}) },
     });
@@ -489,7 +498,7 @@ export async function pollAutomationDeploySession(
   deps: AutomationProvisionerDeps = {},
 ): Promise<AutomationDeploySnapshot> {
   const session = store().get(sessionId);
-  if (!session) throw new NotFoundError(`Automation deploy session ${sessionId} not found`);
+  if (!session) throw new NotFoundError(`Deploy session ${sessionId} not found`);
 
   if (session.phase !== "awaiting_login") {
     return toSnapshot(session);

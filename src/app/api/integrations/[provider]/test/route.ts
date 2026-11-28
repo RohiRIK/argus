@@ -1,8 +1,5 @@
 import { testConnection } from "@/services/graph/connection-test";
-import {
-  AUTOMATION_PROVIDER,
-  testAutomationConnection,
-} from "@/services/graph/automation-client";
+import { dedicatedApp } from "@/services/graph/dedicated-apps";
 import { ok, fail } from "@/lib/api";
 import { ValidationError } from "@/lib/errors";
 
@@ -14,9 +11,8 @@ type Ctx = { params: Promise<{ provider: string }> };
 export async function POST(_req: Request, { params }: Ctx) {
   try {
     const { provider } = await params;
-    if (provider === AUTOMATION_PROVIDER) {
-      return ok(await testAutomationConnection());
-    }
+    const app = dedicatedApp(provider);
+    if (app) return ok(await app.testConnection());
     if (provider === "microsoft365") {
       return ok(await testConnection());
     }

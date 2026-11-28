@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { startDeploySession } from "@/services/graph/provisioner";
 import { startAutomationDeploySession } from "@/services/graph/automation-provisioner";
-import { AUTOMATION_PROVIDER } from "@/services/graph/automation-client";
+import { dedicatedApp } from "@/services/graph/dedicated-apps";
 import { ok, fail } from "@/lib/api";
 import { ValidationError } from "@/lib/errors";
 
@@ -27,8 +27,10 @@ export async function POST(req: Request, { params }: Ctx) {
       throw new ValidationError("Invalid deployment parameters");
     }
 
-    if (provider === AUTOMATION_PROVIDER) {
+    const app = dedicatedApp(provider);
+    if (app) {
       const session = await startAutomationDeploySession({
+        app,
         mode: parsed.data.mode,
         appName: parsed.data.appName,
         scopeMode: parsed.data.scopeMode,
