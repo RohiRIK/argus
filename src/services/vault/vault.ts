@@ -24,8 +24,8 @@ export interface MaskedEntry {
   updatedAt: string;
 }
 
-/** AI provider API keys (`ai_key_<provider>`) are secrets too. */
-const isSecretKey = (key: string) => SECRET_KEYS.has(key) || key.startsWith("ai_key_");
+/** AI provider API keys (`ai_key_<provider>`) and remote backup credentials (`backup_*`) are secrets too. */
+const isSecretKey = (key: string) => SECRET_KEYS.has(key) || key.startsWith("ai_key_") || key.startsWith("backup_");
 
 function mask(key: string, plaintext: string): string {
   if (isSecretKey(key)) return "••••••••";

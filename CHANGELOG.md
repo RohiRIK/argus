@@ -13,6 +13,14 @@ All notable changes to Argus are documented here. Format follows
   Snapshots go to `backups/` next to the database (`/app/data/backups/` in Docker), mode
   0600; the newest 7 daily ones are kept (`ARGUS_BACKUP_KEEP`, `ARGUS_BACKUP_DIR`).
   `bun run db:backup` takes one now, `--list` lists them. Restore steps in `INSTALL.md`.
+- **Off-server backup copies** — Settings → Backups can upload each snapshot to Amazon S3,
+  S3-compatible storage (Cloudflare R2, Backblaze B2, Wasabi, MinIO) or Azure Blob Storage.
+  Credentials (S3 access key, Azure SAS token) live in the vault and only need write
+  access; Argus never lists, reads or deletes remote objects. Copies are encrypted before
+  upload by default with a key derived from `ARGUS_MASTER_KEY`
+  (`bun run db:backup --decrypt` to restore). The page also lists local snapshots and has
+  **Back up now**. New admin-only API: `GET/POST /api/db-backups`,
+  `PUT/DELETE /api/db-backups/remote`, `POST /api/db-backups/remote/test`.
 - **History retention for every history table** — after the daily snapshot, report runs
   (with logs and row snapshots), closed alert incidents, automation runs and AI
   investigation runs older than Settings → Data retention are deleted; the audit log keeps at

@@ -84,10 +84,11 @@ describe("database backups", () => {
     expect(pendingMigrationCount()).toBe(0);
   });
 
-  test("maintenance snapshots, then prunes, and records both", () => {
-    const r = runMaintenance(new Date("2026-04-01T03:17:00Z"));
+  test("maintenance snapshots, then prunes, and records both", async () => {
+    const r = await runMaintenance(new Date("2026-04-01T03:17:00Z"));
     expect(r.backupError).toBeNull();
     expect(r.retentionError).toBeNull();
+    expect(r.upload).toBeNull(); // remote storage not set up
     expect(r.backup?.path).toContain("-daily.db");
     expect(r.retention?.retentionDays).toBe(90);
     expect(dailyBackupDue(new Date("2026-04-01T12:00:00Z"))).toBe(false);

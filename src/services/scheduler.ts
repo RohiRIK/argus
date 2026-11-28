@@ -247,12 +247,10 @@ const MAINTENANCE_KEY = "system:maintenance";
 const MAINTENANCE_CATCHUP_MS = 2 * 60_000;
 
 function safeMaintenance(): void {
-  try {
-    runMaintenance();
-  } catch (err) {
-    // runMaintenance records its own failures; this only guards the cron callback.
+  // runMaintenance records its own failures; this only guards the cron callback.
+  runMaintenance().catch((err) => {
     console.error("[argus] maintenance failed:", err);
-  }
+  });
 }
 
 /** Daily database snapshot + history cleanup (src/services/maintenance.ts). */

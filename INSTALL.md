@@ -176,13 +176,38 @@ docker exec argus bun run db:backup --list   # list snapshots
 docker cp argus:/app/data/backups ./argus-backups   # copy them off the host
 ```
 
-A snapshot in the same volume does not survive losing the volume or the disk: copy
-`backups/` to other storage, or point `ARGUS_BACKUP_DIR` at a mounted backup location.
+A snapshot in the same volume does not survive losing the volume or the disk. Turn on an
+**off-server copy** (below), copy `backups/` elsewhere yourself, or point `ARGUS_BACKUP_DIR`
+at a mounted backup location.
 Vault values inside a snapshot are still encrypted, so a snapshot only restores with the
 **same `ARGUS_MASTER_KEY`**: keep the key somewhere other than the server.
 
 **Restore:** stop Argus, replace the database file with the snapshot, delete any
 `argus.db-wal` and `argus.db-shm` next to it, and start Argus with the same master key.
+
+### Off-server copy (S3, S3-compatible, Azure Blob)
+
+**Settings → Backups → Off-server copy** uploads each snapshot (daily and *Back up now*) to
+storage you own. You create the storage and a credential on the provider's side; Argus
+stores that credential encrypted in its vault and uses it only to **write** new objects. It
+never lists, reads or deletes, so the credential can be write-only and a compromised Argus
+can't wipe your backups. Expire old copies with the provider's lifecycle rules.
+
+| Storage | On the provider's side | In Argus |
+|---------|------------------------|----------|
+| Amazon S3 | A bucket (versioning on) and an IAM user/role whose policy allows only `s3:PutObject` on `arn:aws:s3:::BUCKET/PREFIX*`; create an access key | Bucket, region, access key ID, secret access key |
+| S3-compatible (Cloudflare R2, Backblaze B2, Wasabi, MinIO…) | A bucket and an access key that can write objects to it | Endpoint URL, bucket, region (`auto` for R2), access key ID, secret |
+| Azure Blob Storage | A storage account and container; on the container, a SAS token with only **Create** + **Write** and an expiry you will renew | Container URL and SAS token (or the Blob SAS URL in one field) |
+
+Copies are **encrypted before upload** by default (AES-256-GCM, key derived from
+`ARGUS_MASTER_KEY`), so the provider never sees the data. They are named
+`<prefix>argus-<time>-<kind>.db.enc`. To restore one: download it, then
+`bun run db:backup --decrypt argus-….db.enc argus.db` on a machine with the same master key,
+and follow the restore steps above. **Save and test** writes a small
+`argus-connection-test.txt` to check the settings. Every upload is in the audit log
+(`backup.remote_upload`), and a failed one shows on the Backups page.
+
+### History retention
 
 Right after the snapshot, history older than **Settings → Data retention** (default 90 days) is
 deleted: report runs and their logs, closed alert incidents, automation runs and AI

@@ -4,9 +4,12 @@ import { settingsDao } from "@/db/dao/settings";
 import { logger } from "@/lib/logger";
 import { createDbBackup, listBackups, type BackupResult } from "./db-backup";
 import { pruneHistory, type RetentionResult } from "./retention";
+import { remoteBackupService } from "./backup-remote/config";
+import { uploadSnapshot, type UploadOutcome } from "./backup-remote/upload";
 
 /**
- * Daily housekeeping: snapshot the database, then delete history past the
+ * Daily housekeeping: snapshot the database, copy it off-server when remote
+ * storage is set up (Settings → Backups), then delete history past the
  * retention window. The snapshot runs first, so a retention bug can always be
  * undone from the copy taken minutes before. Each step is recorded in the audit
  * log; a failed step never stops the other.
@@ -18,14 +21,24 @@ export const MAINTENANCE_CRON = "17 3 * * *";
 export interface MaintenanceResult {
   backup: BackupResult | null;
   backupError: string | null;
+  /** Null when remote storage is off or there was no snapshot to send. */
+  upload: UploadOutcome | null;
+  uploadError: string | null;
   retention: RetentionResult | null;
   retentionError: string | null;
 }
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-export function runMaintenance(now: Date = new Date()): MaintenanceResult {
-  const result: MaintenanceResult = { backup: null, backupError: null, retention: null, retentionError: null };
+export async function runMaintenance(now: Date = new Date()): Promise<MaintenanceResult> {
+  const result: MaintenanceResult = {
+    backup: null,
+    backupError: null,
+    upload: null,
+    uploadError: null,
+    retention: null,
+    retentionError: null,
+  };
 
   try {
     result.backup = createDbBackup("daily", now);
@@ -43,6 +56,16 @@ export function runMaintenance(now: Date = new Date()): MaintenanceResult {
       auditDao.record({ action: "maintenance.backup", outcome: "error", detail: { error: result.backupError } });
     } catch {
       // the audit write can fail for the same reason (disk full); the log line above stands
+    }
+  }
+
+  if (result.backup && remoteBackupService.isActive()) {
+    try {
+      // uploadSnapshot records success and failure itself (integration status + audit).
+      result.upload = await uploadSnapshot(result.backup.path);
+    } catch (err) {
+      result.uploadError = message(err);
+      logger.error("maintenance: off-server backup upload failed", { error: result.uploadError });
     }
   }
 
