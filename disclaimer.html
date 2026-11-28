@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disclaimer · Argus</title>
+<meta name="description" content="Argus is provided as is, without warranty. What that means for you, and what to know before turning on the experimental AI features.">
+<link rel="canonical" href="https://argus.rohi-lab.org/disclaimer">
+<meta name="theme-color" content="#0a0e14">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Argus">
+<meta property="og:url" content="https://argus.rohi-lab.org/disclaimer">
+<meta property="og:title" content="Argus disclaimer">
+<meta property="og:description" content="Scheduled Microsoft 365 reports and audit-first automations with rollback. Self-hosted, one container, MIT.">
+<meta property="og:image" content="https://argus.rohi-lab.org/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Argus: the all-seeing eye for your Microsoft 365 tenant">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Argus: the all-seeing eye for your Microsoft 365 tenant">
+<meta name="twitter:description" content="Scheduled Microsoft 365 reports and audit-first automations with rollback. Self-hosted, one container, MIT.">
+<meta name="twitter:image" content="https://argus.rohi-lab.org/og.png">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/inter-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/css/site.css">
+<script src="/js/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap nav-inner">
+    <a class="brand" href="/" aria-label="Argus home">
+      <img src="/favicon.svg" alt="" width="26" height="26">
+      <span>Argus</span>
+    </a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links">
+      <span class="sr-only">Menu</span><span class="bar" aria-hidden="true"></span>
+    </button>
+    <nav id="nav-links" class="nav-links" aria-label="Primary">
+      <a href="/#how">How it works</a>
+      <a href="/#automations">Automations</a>
+      <a href="/#reports">Reports</a>
+      <a href="/#security">Security</a>
+      <a href="/#quick-start">Quick start</a>
+      <a href="/changelog">Changelog</a>
+      <a href="/why-argus">Why Argus</a>
+      <a class="btn btn-sm btn-ghost" href="https://github.com/RohiRIK/argus">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero name-hero">
+  <div class="wrap">
+    <p class="kicker">Legal</p>
+    <h1>Disclaimer</h1>
+    <p class="lede">Argus is free, open-source software that you run on your own server, against your own Microsoft 365 tenant. Please read this before you use it, and especially before you turn on the experimental AI features.</p>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="asis-h">
+  <div class="wrap prose legal">
+    <p class="eyebrow">Last updated 28 November 2026</p>
+    <h2 id="asis-h" class="h2">Provided as is</h2>
+    <p>Argus is released under the <a href="https://github.com/RohiRIK/argus/blob/main/LICENSE">MIT License</a>. It is provided "as is", without warranty of any kind, express or implied, including the warranties of merchantability, fitness for a particular purpose and non-infringement. The MIT License text is the binding version of these terms; this page explains them in plain language and adds notes about specific features.</p>
+    <p>In no event shall the author or contributors be liable for any claim, damages or other liability arising from, out of or in connection with Argus or its use, including lost data, service outages, tenant misconfiguration or security incidents.</p>
+
+    <h3>Use at your own risk</h3>
+    <p>You install, configure and operate Argus yourself. You decide which Microsoft Graph permissions to grant, which reports to schedule, who receives them and which automations to run. Automations can change your tenant when you move them from Audit to Enforce. Rollback exists, but it cannot undo every effect of a change, so test in Audit first and review every plan before you enforce it.</p>
+    <p>Reports and automations depend on Microsoft Graph, which can change, throttle or return incomplete data. Do not rely on Argus as your only control for security, compliance or licensing.</p>
+
+    <h3 id="ai">Experimental AI features</h3>
+    <p>The AI features in Argus are experimental and off by default. An admin must accept an in-app notice before they can be set up. When you turn them on:</p>
+    <ul>
+      <li><strong>Your tenant data leaves your server.</strong> To answer a question, Argus sends data from your Microsoft 365 tenant, such as users, sign-ins, devices and report results, to the third-party AI provider you choose. That provider's own terms, privacy policy and data retention apply, not this page. If you choose Ollama on your own hardware, the data stays with you.</li>
+      <li><strong>AI findings can be wrong.</strong> Language models can produce answers that are incomplete, out of date or simply incorrect, and can sound confident while doing so. Check findings against the source data before you act on them.</li>
+      <li><strong>You stay in control of changes.</strong> AI agents only read data. A change they suggest runs only after an admin approves it, through the same Audit and Enforce flow as any automation. The approval, and its consequences, are yours.</li>
+    </ul>
+
+    <h3>Your organization's responsibility</h3>
+    <p>The organization that operates Argus is responsible for how it is used. That includes having the authority to connect it to the tenant, complying with the privacy, data protection and employment rules that apply to you (for example GDPR), honouring any contracts with your users or customers, and checking that sending tenant data to an AI provider is allowed by your policies before you turn that feature on.</p>
+
+    <h3>Not affiliated with Microsoft</h3>
+    <p>Argus is an independent project. It is not affiliated with, endorsed by or supported by Microsoft or by any AI provider it can connect to. Microsoft 365, Entra ID and Intune are trademarks of Microsoft.</p>
+
+    <h3>Not legal advice</h3>
+    <p>This page describes the software and the risks of using it. It is not legal advice. If you are unsure whether using Argus, or its AI features, is right for your organization, ask your own legal or compliance team.</p>
+
+    <p class="sources">Questions or problems: <a href="https://github.com/RohiRIK/argus/issues">open an issue on GitHub</a>.</p>
+  </div>
+</section>
+</main>
+
+<footer class="footer">
+  <div class="wrap foot-inner">
+    <p>Argus is named after Argus Panoptes, the hundred-eyed watchman of Greek myth. <a href="/why-argus">Why Argus?</a></p>
+    <p>Built by Rohi Rikman · <a href="https://github.com/RohiRIK/argus/blob/main/LICENSE">MIT License</a> · <a href="https://github.com/RohiRIK/argus">GitHub</a> · <a href="/changelog">Changelog</a> · <a href="https://github.com/RohiRIK/argus/issues">Issues</a> · <a href="/disclaimer">Disclaimer</a></p>
+    <p class="motto">Powered by caffeine and questionable life choices.</p>
+    <p class="fine">Not affiliated with Microsoft. Microsoft 365, Entra ID and Intune are trademarks of Microsoft.</p>
+  </div>
+</footer>
+</body>
+</html>
