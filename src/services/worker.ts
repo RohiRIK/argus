@@ -7,6 +7,8 @@ import { runQueueDao, workerHeartbeatsDao } from "@/db/dao/run-queue";
 import type { RunQueueItem } from "@/db/schema";
 import { ArgusError, NotFoundError } from "@/lib/errors";
 import {
+  DATA_VERSION_POLL_MS,
+  dataVersionWatcher,
   isPermanentFailure,
   type AgentRunPayload,
   type AutomationRunPayload,
@@ -76,6 +78,8 @@ interface WorkerState {
   stopping: boolean;
   handlers: RunHandlers;
   active: Map<string, Promise<void>>;
+  /** Row id → attempt this worker claimed (the fencing token for its writes). */
+  held: Map<string, number>;
   timers: ReturnType<typeof setInterval>[];
   ticking: boolean;
   lastBeat: number;
@@ -92,6 +96,7 @@ function newState(handlers: RunHandlers): WorkerState {
     stopping: false,
     handlers,
     active: new Map(),
+    held: new Map(),
     timers: [],
     ticking: false,
     lastBeat: 0,
@@ -130,14 +135,17 @@ function recordLost(items: RunQueueItem[], requeued: boolean): void {
 }
 
 async function execute(s: WorkerState, item: RunQueueItem): Promise<void> {
+  const fence = { owner: s.id, attempt: item.attempts };
   try {
-    const resultId = await s.handlers[item.kind](item, (id) => runQueueDao.setResult(item.id, id));
-    if (resultId) runQueueDao.setResult(item.id, resultId);
-    runQueueDao.complete(item.id, s.id);
+    const resultId = await s.handlers[item.kind](item, (id) => runQueueDao.setResult(item.id, id, fence));
+    if (resultId) runQueueDao.setResult(item.id, resultId, fence);
+    if (!runQueueDao.complete(item.id, fence)) {
+      log("warn", `${item.kind} ${item.targetId} finished after its lease ran out; the retry owns the row now`);
+    }
   } catch (err) {
     const permanent = isPermanentFailure(err);
     const message = err instanceof Error ? err.message : String(err);
-    const after = runQueueDao.fail(item.id, s.id, {
+    const after = runQueueDao.fail(item.id, fence, {
       error: message.slice(0, 2000),
       errorCode: err instanceof ArgusError ? err.code : null,
       retryable: !permanent,
@@ -160,7 +168,7 @@ export async function tick(s: WorkerState = g.__argusWorker!): Promise<RunQueueI
     const now = new Date();
     if (now.getTime() - s.lastBeat >= HEARTBEAT_MS) {
       beat(s, now);
-      runQueueDao.renew([...s.active.keys()], s.id, LEASE_MS, now);
+      runQueueDao.renew(s.held, s.id, LEASE_MS, now);
     }
     const { requeued, failed } = runQueueDao.recoverExpired(now);
     if (requeued.length) {
@@ -172,7 +180,11 @@ export async function tick(s: WorkerState = g.__argusWorker!): Promise<RunQueueI
       const item = runQueueDao.claim({ owner: s.id, leaseMs: LEASE_MS, caps: caps() });
       if (!item) break;
       claimed.push(item);
-      const p = execute(s, item).finally(() => s.active.delete(item.id));
+      s.held.set(item.id, item.attempts);
+      const p = execute(s, item).finally(() => {
+        s.active.delete(item.id);
+        s.held.delete(item.id);
+      });
       s.active.set(item.id, p);
     }
   } catch (err) {
@@ -199,13 +211,23 @@ export function startWorker(handlers: RunHandlers = liveHandlers): void {
   g.__argusWorker = s;
   s.running = true;
   beat(s);
-  const poll = setInterval(() => void tick(s), POLL_MS);
+  // Wake within ~50 ms of an enqueue from another process (PRAGMA data_version
+  // changes on every commit by another connection), and poll every POLL_MS anyway
+  // for backoffs and expired leases.
+  const watch = dataVersionWatcher();
+  let lastTick = Date.now();
+  const poll = setInterval(() => {
+    if (watch.changed() || Date.now() - lastTick >= POLL_MS) {
+      lastTick = Date.now();
+      void tick(s);
+    }
+  }, DATA_VERSION_POLL_MS);
   (poll as { unref?: () => void }).unref?.();
   s.timers.push(poll);
   // Lease renewal runs on its own timer so a slow claim pass never lets a lease lapse.
   const renew = setInterval(() => {
     try {
-      runQueueDao.renew([...s.active.keys()], s.id, LEASE_MS);
+      runQueueDao.renew(s.held, s.id, LEASE_MS);
     } catch (err) {
       log("error", "could not renew leases", err);
     }

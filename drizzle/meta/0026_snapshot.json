@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "3fba06a0-9236-4853-9021-3cc1f5707311",
+  "id": "76afde2f-e682-47b5-a224-000be38fc05c",
   "prevId": "73e86de3-7c0c-47f1-ad5d-ae6bfc1d8c13",
   "tables": {
     "agent_proposals": {
@@ -2087,6 +2087,21 @@
           "autoincrement": false,
           "default": "'queued'"
         },
+        "priority": {
+          "name": "priority",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "dedupe_key": {
+          "name": "dedupe_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "attempts": {
           "name": "attempts",
           "type": "integer",
@@ -2173,9 +2188,17 @@
           "name": "idx_run_queue_claim",
           "columns": [
             "status",
+            "priority",
             "available_at"
           ],
           "isUnique": false
+        },
+        "uq_run_queue_dedupe": {
+          "name": "uq_run_queue_dedupe",
+          "columns": [
+            "dedupe_key"
+          ],
+          "isUnique": true
         },
         "uq_run_queue_active_target": {
           "name": "uq_run_queue_active_target",

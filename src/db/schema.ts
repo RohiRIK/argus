@@ -616,6 +616,14 @@ export const runQueue = sqliteTable("run_queue", {
   /** Run options the handler needs (trigger, deliver, mode override, actor). */
   payload: text("payload", { mode: "json" }).$type<Record<string, unknown>>().notNull().default({}),
   status: text("status", { enum: ["queued", "running", "done", "failed"] }).notNull().default("queued"),
+  /** Higher first. "Run now" (10) goes ahead of a scheduled backlog (0). */
+  priority: integer("priority").notNull().default(0),
+  /**
+   * Set for scheduled fires (`<kind>:<id>@<fire minute>`): the same cron boundary
+   * is queued once, even with two schedulers or a catch-up after a restart.
+   */
+  dedupeKey: text("dedupe_key"),
+  /** Incremented on each claim; also the fencing token for complete/fail/renew. */
   attempts: integer("attempts").notNull().default(0),
   maxAttempts: integer("max_attempts").notNull().default(3),
   /** Not claimable before this instant (retry backoff). */
@@ -631,7 +639,8 @@ export const runQueue = sqliteTable("run_queue", {
   startedAt: text("started_at"),
   finishedAt: text("finished_at"),
 }, (t) => ({
-  claim: index("idx_run_queue_claim").on(t.status, t.availableAt),
+  claim: index("idx_run_queue_claim").on(t.status, t.priority, t.availableAt),
+  dedupe: uniqueIndex("uq_run_queue_dedupe").on(t.dedupeKey),
   activeTarget: uniqueIndex("uq_run_queue_active_target")
     .on(t.kind, t.targetId)
     .where(sql`status IN ('queued', 'running')`),

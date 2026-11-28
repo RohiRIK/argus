@@ -4,7 +4,9 @@ import { jobsDao } from "@/db/dao/jobs";
 import { automationPoliciesDao, automationRunsDao } from "@/db/dao/automations";
 import { settingsDao } from "@/db/dao/settings";
 import { getEnv } from "@/config/env";
-import { enqueueAgentRun, enqueueAutomationRun, enqueueJobRun } from "@/services/run-queue";
+import { enqueueScheduled } from "@/services/run-queue";
+import { getRawDb } from "@/db/client";
+import { nextRuns } from "@/lib/cron";
 import { aiConfigService } from "@/services/ai/config";
 import { isSnoozed } from "@/lib/snooze";
 import { executionsDao } from "@/db/dao/executions";
@@ -115,7 +117,7 @@ function scheduleTask(job: Job): boolean {
       return;
     }
     try {
-      if (!enqueueJobRun(id, { trigger: "scheduled" })) recordSkip(fresh, "previous run still in progress");
+      if (enqueueScheduled("job", id, new Date()) === "active") recordSkip(fresh, "previous run still in progress");
     } catch (err) {
       console.error(`[argus] could not queue scheduled run for ${id}:`, err);
     }
@@ -198,7 +200,7 @@ function scheduleAutomationTask(policy: AutomationPolicy): boolean {
       }
       if (isSnoozed(fresh.snoozedUntil)) return;
       try {
-        if (!enqueueAutomationRun(id, { trigger: "schedule" })) {
+        if (enqueueScheduled("automation", id, new Date()) === "active") {
           auditDao.record({
             action: "automation.run_skipped",
             provider: "microsoft365-automation",
@@ -241,7 +243,7 @@ function scheduleAgentTask(agent: Agent): boolean {
         removeAgent(id);
         return;
       }
-      queueScheduledAgent(id);
+      queueScheduledAgent(id, new Date());
     },
     { timezone: tz },
   );
@@ -250,7 +252,7 @@ function scheduleAgentTask(agent: Agent): boolean {
 }
 
 /** Cron entry point for one investigation: queue it, or note why it was skipped. */
-export function queueScheduledAgent(agentId: string): boolean {
+export function queueScheduledAgent(agentId: string, fireAt: Date = new Date()): boolean {
   const skip = (reason: string) =>
     auditDao.record({ action: "agent.run_skipped", provider: "ai", outcome: "partial", detail: { agentId, reason } });
   try {
@@ -258,11 +260,9 @@ export function queueScheduledAgent(agentId: string): boolean {
       skip("AI investigations are turned off");
       return false;
     }
-    if (!enqueueAgentRun(agentId, { trigger: "schedule", actor: null })) {
-      skip("previous run still in progress");
-      return false;
-    }
-    return true;
+    const out = enqueueScheduled("agent", agentId, fireAt, { trigger: "schedule", actor: null });
+    if (out === "active") skip("previous run still in progress");
+    return out === "queued";
   } catch (err) {
     console.error(`[argus] could not queue scheduled investigation for ${agentId}:`, err);
     return false;
@@ -335,7 +335,72 @@ export function startScheduler(): { scheduled: number; skipped: number } {
   scheduleMaintenanceTask();
   scheduleMaintenanceCatchUp();
   startSyncLoop();
+  if (process.env.NODE_ENV !== "test") {
+    const caught = catchUpMissedFires();
+    if (caught > 0) console.warn(`[argus] queued ${caught} scheduled run(s) missed while Argus was down`);
+  }
   return { scheduled, skipped };
+}
+
+/** A fire missed while no scheduler ran is caught up only if it was this recent. */
+export const CATCH_UP_WINDOW_MS = 60 * 60_000;
+
+/** Latest cron boundary of `expr` in (now - window, now], or null. */
+function lastBoundary(expr: string, tz: string, now: Date, windowMs: number): Date | null {
+  const from = new Date(now.getTime() - windowMs);
+  const due = nextRuns(expr, 61, from, tz).filter((d) => d.getTime() <= now.getTime());
+  return due.length ? due[due.length - 1] : null;
+}
+
+function startedSince(table: "executions" | "automation_runs" | "agent_runs", column: string, id: string, since: Date): boolean {
+  const row = getRawDb()
+    .query(`SELECT 1 AS hit FROM ${table} WHERE ${column} = ?1 AND started_at >= ?2 LIMIT 1`)
+    .get(id, since.toISOString());
+  return Boolean(row);
+}
+
+/**
+ * At boot: queue the most recent cron boundary of each schedule if it fell in
+ * the last CATCH_UP_WINDOW_MS and nothing ran for that target since (the host
+ * or the worker was down at fire time, e.g. a deploy at 07:59). One catch-up per
+ * target at most; the boundary's dedupe key keeps a second scheduler from
+ * queueing it again. Returns how many runs were queued.
+ */
+export function catchUpMissedFires(now: Date = new Date(), windowMs: number = CATCH_UP_WINDOW_MS): number {
+  const tz = timezone();
+  let queued = 0;
+  const tryOne = (
+    kind: "job" | "automation" | "agent",
+    id: string,
+    expr: string | null,
+    table: "executions" | "automation_runs" | "agent_runs",
+    column: string,
+    changedAt: string,
+  ) => {
+    if (!expr) return;
+    const at = lastBoundary(expr, tz, now, windowMs);
+    // Not for a boundary before the target existed or its schedule last changed.
+    if (!at || at.toISOString() < changedAt || startedSince(table, column, id, at)) return;
+    if (kind === "agent") {
+      if (queueScheduledAgent(id, at)) queued++;
+      return;
+    }
+    if (enqueueScheduled(kind, id, at) === "queued") queued++;
+  };
+  try {
+    for (const job of jobsDao.active()) {
+      if (!isSnoozed(job.snoozedUntil)) tryOne("job", job.id, resolveCron(job), "executions", "job_id", job.updatedAt);
+    }
+    for (const policy of automationPoliciesDao.active()) {
+      if (!isSnoozed(policy.snoozedUntil)) tryOne("automation", policy.id, resolveCron(policy), "automation_runs", "policy_id", policy.updatedAt);
+    }
+    if (aiConfigService.get().enabled) {
+      for (const agent of agentsDao.active()) tryOne("agent", agent.id, resolveCron(agent), "agent_runs", "agent_id", agent.updatedAt);
+    }
+  } catch (err) {
+    console.error("[argus] catch-up of missed schedules failed:", err);
+  }
+  return queued;
 }
 
 /**

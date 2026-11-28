@@ -27,7 +27,21 @@ export interface EnqueueInput {
   targetId: string;
   payload?: Record<string, unknown>;
   maxAttempts?: number;
+  /** Higher is claimed first (default 0). */
+  priority?: number;
+  /** Unique per scheduled fire; a second enqueue with the same key is refused. */
+  dedupeKey?: string | null;
   now?: Date;
+}
+
+/** Why an enqueue was refused: the target already has a live row, or this fire was queued before. */
+export type EnqueueConflict = "active" | "duplicate";
+export type EnqueueOutcome = { item: RunQueueItem; conflict?: undefined } | { item: null; conflict: EnqueueConflict };
+
+/** Fencing: a write from an attempt that lost its lease (and was re-claimed) must not land. */
+export interface Fence {
+  owner: string;
+  attempt: number;
 }
 
 export interface ClaimInput {
@@ -37,8 +51,9 @@ export interface ClaimInput {
   now?: Date;
 }
 
-function isUniqueViolation(err: unknown): boolean {
-  return err instanceof Error && /UNIQUE constraint failed/i.test(err.message);
+function uniqueViolation(err: unknown): EnqueueConflict | null {
+  if (!(err instanceof Error) || !/UNIQUE constraint failed/i.test(err.message)) return null;
+  return /dedupe_key/i.test(err.message) ? "duplicate" : "active";
 }
 
 /** Map a raw run_queue row (snake_case, JSON text) to the Drizzle shape. */
@@ -49,6 +64,8 @@ function fromRaw(r: Record<string, unknown>): RunQueueItem {
     targetId: r.target_id as string,
     payload: JSON.parse((r.payload as string) || "{}") as Record<string, unknown>,
     status: r.status as RunQueueItem["status"],
+    priority: (r.priority as number) ?? 0,
+    dedupeKey: (r.dedupe_key as string | null) ?? null,
     attempts: r.attempts as number,
     maxAttempts: r.max_attempts as number,
     availableAt: r.available_at as string,
@@ -66,12 +83,18 @@ function fromRaw(r: Record<string, unknown>): RunQueueItem {
 export const runQueueDao = {
   /**
    * Insert a queued run. Returns null when the same target already has a queued
-   * or running row (the partial unique index is the cross-process per-job lock).
+   * or running row (the partial unique index is the cross-process per-job lock)
+   * or the dedupe key was used before.
    */
   enqueue(input: EnqueueInput): RunQueueItem | null {
+    return this.tryEnqueue(input).item;
+  },
+
+  /** Like enqueue(), but says why a row was refused. */
+  tryEnqueue(input: EnqueueInput): EnqueueOutcome {
     const now = iso(input.now ?? new Date());
     try {
-      return getDb()
+      const item = getDb()
         .insert(runQueue)
         .values({
           id: crypto.randomUUID(),
@@ -81,13 +104,17 @@ export const runQueueDao = {
           status: "queued",
           attempts: 0,
           maxAttempts: input.maxAttempts ?? 3,
+          priority: input.priority ?? 0,
+          dedupeKey: input.dedupeKey ?? null,
           availableAt: now,
           createdAt: now,
         })
         .returning()
         .get();
+      return { item };
     } catch (err) {
-      if (isUniqueViolation(err)) return null;
+      const conflict = uniqueViolation(err);
+      if (conflict) return { item: null, conflict };
       throw err;
     }
   },
@@ -133,7 +160,7 @@ export const runQueueDao = {
         .query(
           `SELECT id FROM run_queue
             WHERE status = 'queued' AND available_at <= ?1 AND kind IN (${placeholders})
-            ORDER BY available_at, created_at LIMIT 1`,
+            ORDER BY priority DESC, available_at, created_at, rowid LIMIT 1`,
         )
         .get(nowIso, ...kinds) as { id: string } | null;
       if (!next) return null;
@@ -151,27 +178,50 @@ export const runQueueDao = {
     return tx.immediate();
   },
 
-  /** Extend the lease of rows this worker still holds. Returns how many were renewed. */
-  renew(ids: string[], owner: string, leaseMs: number, now: Date = new Date()): number {
-    if (ids.length === 0) return 0;
-    const res = getDb()
-      .update(runQueue)
-      .set({ leaseExpiresAt: iso(new Date(now.getTime() + leaseMs)) })
-      .where(and(inArray(runQueue.id, ids), eq(runQueue.leaseOwner, owner), eq(runQueue.status, "running")))
-      .run();
-    return changesOf(res);
+  /**
+   * Extend the leases this worker still holds (`held`: row id → attempt it
+   * claimed). Returns how many were renewed; a row that was lost and re-claimed
+   * meanwhile is not touched.
+   */
+  renew(held: Map<string, number> | Array<[string, number]>, owner: string, leaseMs: number, now: Date = new Date()): number {
+    const until = iso(new Date(now.getTime() + leaseMs));
+    let n = 0;
+    for (const [id, attempt] of held) {
+      n += changesOf(
+        getDb()
+          .update(runQueue)
+          .set({ leaseExpiresAt: until })
+          .where(this.fenced(id, { owner, attempt }))
+          .run(),
+      );
+    }
+    return n;
   },
 
-  setResult(id: string, resultId: string): void {
-    getDb().update(runQueue).set({ resultId }).where(eq(runQueue.id, id)).run();
+  fenced(id: string, fence: Fence) {
+    return and(
+      eq(runQueue.id, id),
+      eq(runQueue.leaseOwner, fence.owner),
+      eq(runQueue.attempts, fence.attempt),
+      eq(runQueue.status, "running"),
+    );
   },
 
-  complete(id: string, owner: string, now: Date = new Date()): void {
-    getDb()
-      .update(runQueue)
-      .set({ status: "done", finishedAt: iso(now), leaseOwner: null, leaseExpiresAt: null })
-      .where(and(eq(runQueue.id, id), eq(runQueue.leaseOwner, owner)))
-      .run();
+  setResult(id: string, resultId: string, fence: Fence): void {
+    getDb().update(runQueue).set({ resultId }).where(this.fenced(id, fence)).run();
+  },
+
+  /** Mark done. False when the attempt no longer holds the row (its lease ran out). */
+  complete(id: string, fence: Fence, now: Date = new Date()): boolean {
+    return (
+      changesOf(
+        getDb()
+          .update(runQueue)
+          .set({ status: "done", finishedAt: iso(now), leaseOwner: null, leaseExpiresAt: null })
+          .where(this.fenced(id, fence))
+          .run(),
+      ) > 0
+    );
   },
 
   /**
@@ -180,12 +230,12 @@ export const runQueueDao = {
    */
   fail(
     id: string,
-    owner: string,
+    fence: Fence,
     opts: { error: string; errorCode?: string | null; retryable: boolean; backoffMs: number; now?: Date },
   ): RunQueueItem | undefined {
     const now = opts.now ?? new Date();
     const row = this.findById(id);
-    if (!row || row.leaseOwner !== owner) return row;
+    if (!row || row.leaseOwner !== fence.owner || row.attempts !== fence.attempt || row.status !== "running") return row;
     const retry = opts.retryable && row.attempts < row.maxAttempts;
     return getDb()
       .update(runQueue)
@@ -207,7 +257,7 @@ export const runQueueDao = {
               errorCode: opts.errorCode ?? null,
             },
       )
-      .where(eq(runQueue.id, id))
+      .where(this.fenced(id, fence))
       .returning()
       .get();
   },

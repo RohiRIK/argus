@@ -1,6 +1,7 @@
 import { getEnv } from "@/config/env";
 import { runQueueDao, workerHeartbeatsDao } from "@/db/dao/run-queue";
 import { executionsDao } from "@/db/dao/executions";
+import { getRawDb } from "@/db/client";
 import type { Execution, Job, RunQueueItem, RunQueueKind } from "@/db/schema";
 import {
   AiProviderError,
@@ -70,25 +71,79 @@ function nudgeLocalWorker(): void {
     });
 }
 
-function enqueue(kind: RunQueueKind, targetId: string, payload: Record<string, unknown>): RunQueueItem | null {
-  const item = runQueueDao.enqueue({ kind, targetId, payload, maxAttempts: MAX_ATTEMPTS[kind] });
+/** "Run now" is claimed ahead of a scheduled backlog (e.g. every daily job at 08:00). */
+export const MANUAL_PRIORITY = 10;
+
+export interface EnqueueOptions {
+  /** Scheduled fires pass `scheduledFireKey(...)` so one cron boundary is queued once. */
+  dedupeKey?: string;
+}
+
+/** Dedupe key of one cron boundary: `<kind>:<id>@<minute, UTC ISO>`. */
+export function scheduledFireKey(kind: RunQueueKind, targetId: string, fireAt: Date): string {
+  const minute = new Date(Math.floor(fireAt.getTime() / 60_000) * 60_000).toISOString();
+  return `${kind}:${targetId}@${minute}`;
+}
+
+function enqueue(
+  kind: RunQueueKind,
+  targetId: string,
+  payload: Record<string, unknown> & { trigger: string },
+  opts: EnqueueOptions = {},
+): RunQueueItem | null {
+  const { item } = runQueueDao.tryEnqueue({
+    kind,
+    targetId,
+    payload,
+    maxAttempts: MAX_ATTEMPTS[kind],
+    priority: payload.trigger === "manual" ? MANUAL_PRIORITY : 0,
+    dedupeKey: opts.dedupeKey,
+  });
   if (item) nudgeLocalWorker();
   return item;
 }
 
-/** Queue a report run. Null when the job already has a queued or running run. */
-export function enqueueJobRun(jobId: string, payload: JobRunPayload): RunQueueItem | null {
-  return enqueue("job", jobId, { ...payload });
+export type ScheduledEnqueue = "queued" | "active" | "duplicate";
+
+/**
+ * Queue one cron boundary of a target. "duplicate" means this boundary was
+ * already queued (another scheduler, or a catch-up after a restart) and is not
+ * a skip worth recording; "active" means the previous run is still going.
+ */
+export function enqueueScheduled(
+  kind: RunQueueKind,
+  targetId: string,
+  fireAt: Date,
+  payload: Record<string, unknown> & { trigger: string } = { trigger: kind === "job" ? "scheduled" : "schedule" },
+): ScheduledEnqueue {
+  const out = runQueueDao.tryEnqueue({
+    kind,
+    targetId,
+    payload,
+    maxAttempts: MAX_ATTEMPTS[kind],
+    priority: 0,
+    dedupeKey: scheduledFireKey(kind, targetId, fireAt),
+  });
+  if (out.item) {
+    nudgeLocalWorker();
+    return "queued";
+  }
+  return out.conflict;
+}
+
+/** Queue a report run. Null when the job already has a queued or running run (or this fire was queued). */
+export function enqueueJobRun(jobId: string, payload: JobRunPayload, opts?: EnqueueOptions): RunQueueItem | null {
+  return enqueue("job", jobId, { ...payload }, opts);
 }
 
 /** Queue an automation run. Null when the policy already has a queued or running run. */
-export function enqueueAutomationRun(policyId: string, payload: AutomationRunPayload): RunQueueItem | null {
-  return enqueue("automation", policyId, { ...payload });
+export function enqueueAutomationRun(policyId: string, payload: AutomationRunPayload, opts?: EnqueueOptions): RunQueueItem | null {
+  return enqueue("automation", policyId, { ...payload }, opts);
 }
 
 /** Queue an AI investigation run. Null when the investigation already has a queued or running run. */
-export function enqueueAgentRun(agentId: string, payload: AgentRunPayload): RunQueueItem | null {
-  return enqueue("agent", agentId, { ...payload });
+export function enqueueAgentRun(agentId: string, payload: AgentRunPayload, opts?: EnqueueOptions): RunQueueItem | null {
+  return enqueue("agent", agentId, { ...payload }, opts);
 }
 
 /** Whether a worker is picking up runs (always true when this process runs one). */
@@ -130,11 +185,20 @@ export interface WaitOptions {
  */
 export async function waitForRun(id: string, opts: WaitOptions): Promise<RunQueueItem> {
   const timeoutMs = opts.timeoutMs ?? 10 * 60_000;
-  const pollMs = opts.pollMs ?? 250;
+  // Re-read the row only when another connection wrote to the database
+  // (PRAGMA data_version), and at least every `pollMs`.
+  const pollMs = opts.pollMs ?? 1_000;
+  const watch = dataVersionWatcher();
+  let lastRead = 0;
   const started = Date.now();
   const deadline = started + timeoutMs;
   let checkedWorker = false;
   for (;;) {
+    if (lastRead !== 0 && !watch.changed() && Date.now() - lastRead < pollMs) {
+      await new Promise((r) => setTimeout(r, DATA_VERSION_POLL_MS));
+      continue;
+    }
+    lastRead = Date.now();
     const item = runQueueDao.findById(id);
     if (!item) throw new NotFoundError(`Queued run ${id} not found`);
     if (item.status === "failed") {
@@ -154,8 +218,29 @@ export async function waitForRun(id: string, opts: WaitOptions): Promise<RunQueu
     if (Date.now() >= deadline) {
       throw new UnavailableError("The run is still in progress. Its result will appear in the history when it finishes.");
     }
-    await new Promise((r) => setTimeout(r, pollMs));
+    await new Promise((r) => setTimeout(r, DATA_VERSION_POLL_MS));
   }
+}
+
+/** How often a waiter or the worker checks PRAGMA data_version (one cheap read, no table access). */
+export const DATA_VERSION_POLL_MS = 50;
+
+/**
+ * Detect writes from other connections (another process, e.g. the worker) by
+ * watching SQLite's PRAGMA data_version, which changes whenever another
+ * connection commits. Our own writes do not change it.
+ */
+export function dataVersionWatcher(): { changed: () => boolean } {
+  const read = () => (getRawDb().query("PRAGMA data_version").get() as { data_version: number }).data_version;
+  let last = read();
+  return {
+    changed() {
+      const v = read();
+      if (v === last) return false;
+      last = v;
+      return true;
+    },
+  };
 }
 
 export interface EnqueueResult {

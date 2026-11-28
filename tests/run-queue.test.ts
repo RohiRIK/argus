@@ -61,7 +61,7 @@ describe("run_queue table", () => {
     const claimed = runQueueDao.claim({ owner: "w1", leaseMs: LEASE, caps })!;
     expect(claimed.id).toBe(first!.id);
     expect(runQueueDao.enqueue({ kind: "job", targetId: "j1" })).toBeNull(); // still running
-    runQueueDao.complete(claimed.id, "w1");
+    runQueueDao.complete(claimed.id, { owner: "w1", attempt: claimed.attempts });
     expect(runQueueDao.enqueue({ kind: "job", targetId: "j1" })).not.toBeNull(); // free again
   });
 
@@ -116,8 +116,8 @@ describe("run_queue table", () => {
     const t0 = new Date();
     const item = runQueueDao.claim({ owner: "w1", leaseMs: LEASE, caps, now: t0 })!;
     const t1 = new Date(t0.getTime() + LEASE - 1000);
-    expect(runQueueDao.renew([item.id], "w1", LEASE, t1)).toBe(1);
-    expect(runQueueDao.renew([item.id], "someone-else", LEASE, t1)).toBe(0);
+    expect(runQueueDao.renew([[item.id, 1]], "w1", LEASE, t1)).toBe(1);
+    expect(runQueueDao.renew([[item.id, 1]], "someone-else", LEASE, t1)).toBe(0);
     expect(runQueueDao.recoverExpired(new Date(t0.getTime() + LEASE + 1)).requeued).toHaveLength(0);
   });
 
@@ -125,9 +125,60 @@ describe("run_queue table", () => {
     runQueueDao.enqueue({ kind: "job", targetId: "flaky" });
     const t0 = new Date();
     const item = runQueueDao.claim({ owner: "w1", leaseMs: LEASE, caps, now: t0 })!;
-    runQueueDao.fail(item.id, "w1", { error: "boom", retryable: true, backoffMs: 30_000, now: t0 });
+    runQueueDao.fail(item.id, { owner: "w1", attempt: 1 }, { error: "boom", retryable: true, backoffMs: 30_000, now: t0 });
     expect(runQueueDao.claim({ owner: "w1", leaseMs: LEASE, caps, now: new Date(t0.getTime() + 1000) })).toBeNull();
     expect(runQueueDao.claim({ owner: "w1", leaseMs: LEASE, caps, now: new Date(t0.getTime() + 30_001) })).not.toBeNull();
+  });
+});
+
+describe("ideas taken from honker (priority, dedupe, fencing, wakeup)", () => {
+  test("Run now is claimed ahead of a scheduled backlog", () => {
+    for (const id of ["s1", "s2", "s3"]) rq.enqueueJobRun(id, { trigger: "scheduled" });
+    rq.enqueueJobRun("manual", { trigger: "manual" });
+    expect(runQueueDao.claim({ owner: "w", leaseMs: LEASE, caps })?.targetId).toBe("manual");
+    expect(runQueueDao.claim({ owner: "w", leaseMs: LEASE, caps })?.targetId).toBe("s1");
+  });
+
+  test("one cron boundary is queued once, even after it finished", () => {
+    const at = new Date("2026-11-28T08:00:12Z");
+    expect(rq.enqueueScheduled("job", "daily", at)).toBe("queued");
+    expect(rq.enqueueScheduled("job", "daily", new Date("2026-11-28T08:00:40Z"))).toBe("active");
+    const item = runQueueDao.claim({ owner: "w", leaseMs: LEASE, caps })!;
+    runQueueDao.complete(item.id, { owner: "w", attempt: item.attempts });
+    // Same minute again (a second scheduler, or a catch-up): refused as a duplicate.
+    expect(rq.enqueueScheduled("job", "daily", at)).toBe("duplicate");
+    // The next boundary is a new run.
+    expect(rq.enqueueScheduled("job", "daily", new Date("2026-11-29T08:00:00Z"))).toBe("queued");
+    expect(rq.scheduledFireKey("job", "daily", at)).toBe("job:daily@2026-11-28T08:00:00.000Z");
+  });
+
+  test("a write from an attempt that lost its lease is fenced off", () => {
+    runQueueDao.enqueue({ kind: "job", targetId: "slow" });
+    const t0 = new Date();
+    const first = runQueueDao.claim({ owner: "w1", leaseMs: LEASE, caps, now: t0 })!;
+    // Lease lapses (event loop blocked), the row is re-queued and the same worker claims it again.
+    const t1 = new Date(t0.getTime() + LEASE + 1);
+    runQueueDao.recoverExpired(t1);
+    const second = runQueueDao.claim({ owner: "w1", leaseMs: LEASE, caps, now: t1 })!;
+    expect(second.attempts).toBe(2);
+    // The stale attempt finishing must not close the live one.
+    expect(runQueueDao.complete(first.id, { owner: "w1", attempt: first.attempts })).toBe(false);
+    runQueueDao.setResult(first.id, "stale-result", { owner: "w1", attempt: 1 });
+    expect(runQueueDao.findById(first.id)).toMatchObject({ status: "running", resultId: null });
+    expect(runQueueDao.complete(second.id, { owner: "w1", attempt: 2 })).toBe(true);
+  });
+
+  test("data_version sees commits from another connection only", async () => {
+    const watch = rq.dataVersionWatcher();
+    runQueueDao.enqueue({ kind: "job", targetId: "own-write" });
+    expect(watch.changed()).toBe(false); // our own connection
+    const { Database } = await import("bun:sqlite");
+    const other = new Database(process.env.ARGUS_DB_PATH!);
+    other.exec("PRAGMA busy_timeout = 5000;");
+    other.query("UPDATE run_queue SET priority = 1 WHERE target_id = 'own-write'").run();
+    other.close();
+    expect(watch.changed()).toBe(true);
+    expect(watch.changed()).toBe(false);
   });
 });
 
@@ -250,7 +301,7 @@ describe("enqueue and wait", () => {
   test("waitForRun rebuilds the run's typed error", async () => {
     const item = runQueueDao.enqueue({ kind: "agent", targetId: "ai-off" })!;
     runQueueDao.claim({ owner: "w", leaseMs: LEASE, caps });
-    runQueueDao.fail(item.id, "w", { error: "AI investigations are turned off.", errorCode: "ValidationError", retryable: false, backoffMs: 0 });
+    runQueueDao.fail(item.id, { owner: "w", attempt: 1 }, { error: "AI investigations are turned off.", errorCode: "ValidationError", retryable: false, backoffMs: 0 });
     await expect(rq.waitForRun(item.id, { until: "result" })).rejects.toBeInstanceOf(ValidationError);
   });
 

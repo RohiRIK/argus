@@ -178,7 +178,10 @@ and the worker claims it with a 30-second lease that it keeps renewing. If the w
 stops or restarts in the middle of a run, the lease runs out and the run is queued again
 (up to 3 attempts, 2 for AI investigations). The unfinished history row is marked
 *interrupted*. A UI deploy therefore never kills a run, and a long investigation never
-slows the interface. Job and schedule edits made in the UI reach the worker within 15
+slows the interface. "Run now" is picked up ahead of a backlog of scheduled runs. Each
+cron boundary is queued once, and if the worker was down at fire time (for example a
+deploy at 07:59), the missed run is queued when it starts again, as long as the fire was
+within the last hour and nothing ran since. Job and schedule edits made in the UI reach the worker within 15
 seconds. `GET /api/health` (signed in) shows the queue depth and the live workers.
 
 To run everything in one container instead, set `ARGUS_PROCESS_ROLE: all` on `argus`
