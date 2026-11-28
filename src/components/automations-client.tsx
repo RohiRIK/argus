@@ -23,10 +23,11 @@ import { WorkloadIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import type { AutomationAction, AutomationLog, AutomationPolicy } from "@/db/schema";
 import type { AutomationRunSummary } from "@/db/dao/automations";
-import type {
-  AutomationCategory,
-  AutomationParamField,
-  AutomationRiskLevel,
+import {
+  LEGACY_ENTRA_DEVICE_DELETE_ACTION,
+  type AutomationCategory,
+  type AutomationParamField,
+  type AutomationRiskLevel,
 } from "@/services/automations/types";
 import type { PluginIconKey, RecommendedSchedule } from "@/services/reports/types";
 
@@ -560,7 +561,7 @@ function RunsTab({
                         <span className="text-fg-muted">
                           {a.actionType} · {a.reason}
                         </span>
-                        {a.status === "applied" && a.rollbackPayload && (
+                        {a.status === "applied" && a.rollbackPayload && a.actionType !== LEGACY_ENTRA_DEVICE_DELETE_ACTION && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -578,6 +579,14 @@ function RunsTab({
                           </Button>
                         )}
                       </summary>
+                      {a.actionType === LEGACY_ENTRA_DEVICE_DELETE_ACTION && a.status === "applied" && (
+                        <p className="mt-2 text-fg-muted">
+                          Recovery was not verified for this historical Entra device deletion. Check{" "}
+                          <a className="underline" href="https://learn.microsoft.com/en-us/entra/identity/devices/concept-soft-delete-devices#restore-a-soft-deleted-device">
+                            Microsoft’s recovery guidance
+                          </a>{" "}before attempting a manual restore.
+                        </p>
+                      )}
                       {a.errorMessage && <p className="mt-2 text-danger">{a.errorMessage}</p>}
                       <div className="mt-2 grid gap-2 md:grid-cols-2">
                         <pre className="overflow-x-auto rounded bg-surface-2 p-2 text-[10px]">{JSON.stringify(a.beforeState, null, 2)}</pre>
