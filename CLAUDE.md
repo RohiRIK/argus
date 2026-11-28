@@ -28,7 +28,7 @@
 - `src/services/` — `executor.ts`, `scheduler.ts`, `run-queue.ts`, `backup.ts` (transactional), `reports/` (26 reports), `report-engine/`, `automations/` (`registry.ts`, `engine.ts`, `provision.ts`, `catalog/` 19 automations), `graph/` (`cert.ts`, `provisioner.ts`, `auth.ts` cert+secret, `mailboxes.ts`, `groups.ts`, `connection-test.ts`, `automation-client.ts`, `automation-provisioner.ts`), `dispatch/`, `vault/`, `ai/` (provider config, live model lists, AI SDK model factory), `agents/` (AI investigations: `runner.ts`, `tools.ts`, `templates.ts`, `service.ts`, `deliver.ts`)
 - `src/lib/` — `api.ts` (`ok`/`fail`), `errors.ts` (`ArgusError` subclasses), `validation.ts` (Zod schemas + `parseBody`), `request-origin.ts`, `cron.ts`
 - `src/config/env.ts` — Zod env parser (`ARGUS_ENV`, `ARGUS_MASTER_KEY`, etc.; uncached for test isolation)
-- `drizzle/` — generated SQLite migrations (`0000`–`0024`); never renumber, regenerate on conflict
+- `drizzle/` — generated SQLite migrations (`0000`–`0025`); never renumber, regenerate on conflict
 
 ## Code Style & Conventions
 - **Naming:** `kebab-case` for all files; `{name}Dao` plain objects in `src/db/dao/`; `"use client"` on interactive components.
