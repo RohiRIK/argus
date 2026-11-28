@@ -8,3 +8,14 @@ export function getPublicOrigin(req: Request): string {
   }
   return new URL(req.url).origin;
 }
+
+/**
+ * The client's address, for sign-in throttling. Inside the container the HTTPS front
+ * replaces X-Forwarded-For with the real peer address; behind another reverse proxy
+ * the right-most entry is the one that proxy added. Undefined when unknown.
+ */
+export function getClientIp(req: Request): string | undefined {
+  const xff = req.headers.get("x-forwarded-for");
+  const last = xff?.split(",").map((s) => s.trim()).filter(Boolean).at(-1);
+  return last || req.headers.get("x-real-ip")?.trim() || undefined;
+}

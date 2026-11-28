@@ -527,6 +527,8 @@ export const agents = sqliteTable("agents", {
   /** Built-in catalog template this agent was created from, if any. */
   templateId: text("template_id"),
   instructions: text("instructions").notNull(),
+  /** Null uses the default AI connection. Never fall back from an explicit override. */
+  modelConnectionId: text("model_connection_id"),
   tools: text("tools", { mode: "json" }).$type<string[]>().notNull().default([]),
   /** Report ids the run_report tool may use; empty = any report in the catalog. */
   reportIds: text("report_ids", { mode: "json" }).$type<string[]>().notNull().default([]),

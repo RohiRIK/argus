@@ -1,6 +1,7 @@
 import { withRetry } from "@/lib/retry";
 import { ArgusError, DispatchError } from "@/lib/errors";
 import type { FetchLike } from "@/services/graph/auth";
+import { assertOutboundUrl, type LookupFn } from "@/lib/outbound-url";
 
 export interface WebhookTarget {
   id: string;
@@ -34,6 +35,8 @@ export interface WebhookDeps {
   sleep?: (ms: number) => Promise<void>;
   /** Per-attempt HTTP timeout in ms (default 15_000; 0 disables). */
   timeoutMs?: number;
+  /** DNS lookup for the private-address check (tests). */
+  lookup?: LookupFn;
 }
 
 const DEFAULT_WEBHOOK_TIMEOUT_MS = 15_000;
@@ -59,6 +62,8 @@ export async function dispatchWebhooks(
         fullHtml: target.includeFullHtml ? payload.fullHtml : undefined,
       });
       try {
+        // Checked at send time too: the host may have been re-pointed since it was saved.
+        await assertOutboundUrl(target.url, "public", { lookup: deps.lookup });
         await withRetry(
           async () => {
             let res: Response;
@@ -70,6 +75,8 @@ export async function dispatchWebhooks(
                   ...(target.secret ? { "x-argus-secret": target.secret } : {}),
                 },
                 body,
+                // A redirect could point at an internal address; it counts as a failure.
+                redirect: "manual",
                 ...(timeoutMs > 0 ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
               });
             } catch (err) {

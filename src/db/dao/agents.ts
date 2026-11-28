@@ -70,6 +70,10 @@ const summaryCols = {
 };
 
 export const agentRunsDao = {
+  hasSuccessfulRun(): boolean {
+    return Boolean(getDb().select({ id: agentRuns.id }).from(agentRuns).where(eq(agentRuns.status, "success")).limit(1).get());
+  },
+
   start(input: { agentId: string; trigger: AgentRun["trigger"]; triggeredBy: string | null; provider: string; model: string }): AgentRun {
     return getDb()
       .insert(agentRuns)

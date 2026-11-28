@@ -7,6 +7,7 @@ import { USER_HEADER, isMachineIdentity } from "@/lib/auth/access";
 import { renewSessionCookie } from "@/lib/auth/session-cookie";
 import { changePassword } from "@/services/auth/accounts";
 import { auditDao } from "@/db/dao/audit";
+import { getClientIp } from "@/lib/request-origin";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,7 @@ export async function POST(req: Request) {
       throw new UnauthorizedError("Sign in with a user account to change its password");
     }
     const { currentPassword, newPassword } = await parseBody(req, schema);
-    await changePassword(username, currentPassword, newPassword);
+    await changePassword(username, currentPassword, newPassword, getClientIp(req));
     auditDao.record({ action: "auth.password_changed", outcome: "success", detail: { username } });
     const res = NextResponse.json({ success: true, data: { changed: true, otherSessionsSignedOut: true } });
     await renewSessionCookie(res, req, username);

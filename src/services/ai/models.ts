@@ -1,5 +1,6 @@
 import { AiProviderError, ValidationError } from "@/lib/errors";
 import { aiProviderInfo, type AiProviderId } from "./providers";
+import { assertOutboundUrl } from "@/lib/outbound-url";
 
 /**
  * Live model lists from each provider's own API, so the admin picks a model
@@ -37,13 +38,16 @@ export function normalizeBaseUrl(url: string | undefined): string | undefined {
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     throw new ValidationError("The URL must start with http:// or https://", { baseUrl: "Invalid URL" });
   }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new ValidationError("Use an endpoint URL without embedded credentials, query parameters, or fragments.", { baseUrl: "Invalid URL" });
+  }
   return t.replace(/\/+$/u, "");
 }
 
 async function getJson(fetchImpl: FetchLike, url: string, headers: Record<string, string>, who: string): Promise<unknown> {
   let res: Response;
   try {
-    res = await fetchImpl(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    res = await fetchImpl(url, { headers, redirect: "error", signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch (err) {
     throw new AiProviderError(`Could not reach ${who}. Check the URL and that Argus can reach it.`, { cause: err });
   }
@@ -89,6 +93,7 @@ export async function listModels(input: ListModelsInput, fetchImpl: FetchLike = 
   if (info.baseUrl?.required && !baseUrl) {
     throw new ValidationError(`Enter the ${info.baseUrl.label.toLowerCase()} first.`, { baseUrl: "Required" });
   }
+  if (baseUrl) await assertOutboundUrl(baseUrl, "model-server", { field: "baseUrl" });
 
   if (info.endpoint) {
     const body = await getJson(fetchImpl, `${info.endpoint}/models`, { authorization: `Bearer ${key}` }, info.label);

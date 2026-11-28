@@ -24,7 +24,8 @@ type PageProps = { searchParams: Promise<Record<string, string | string[] | unde
 
 /** One catalog: read-only report plugins and tenant-changing automations (`?type=report|automation|agent`). */
 export default async function CatalogPage({ searchParams }: PageProps) {
-  const initialType = parseCatalogTypeParam((await searchParams).type);
+  const params = await searchParams;
+  const initialType = parseCatalogTypeParam(params.type);
 
   const reports: CatalogReport[] = listReports().map((r) => ({
     id: r.id,
@@ -125,6 +126,7 @@ export default async function CatalogPage({ searchParams }: PageProps) {
         automationIntegration={automationIntegrationInfo()}
         recipientGroups={recipientGroups}
         initialType={initialType}
+        firstInvestigation={params.firstRun === "1"}
         quarantinedCount={quarantinedCount}
         agents={agents}
       />

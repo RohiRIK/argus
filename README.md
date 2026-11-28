@@ -232,3 +232,20 @@ MIT. See [`LICENSE`](LICENSE).
 ---
 
 <p align="center"><sub>Powered by caffeine and questionable life choices.</sub></p>
+
+
+## Set up AI Investigations
+
+Under **Settings → AI**, accept the data handling notice once and add a model connection.
+Argus verifies tool calling with synthetic input before saving a new connection or replacing
+its settings. Save multiple connections, choose one default, and optionally pick another
+connection when creating or editing an investigation. An explicit connection never falls
+back to another provider. If you need a different provider or endpoint, add a new connection
+and deliberately reassign any affected investigations. Older Argus versions cannot use
+multiple connections; after adopting them, a downgrade will not run investigations.
+
+The separate **Microsoft 365 AI Agents** app is configured under **Settings → Integrations**.
+It has read-only Graph access and does not use the Reporting or Automation app credentials.
+After the default model and the AI Agents app are verified, turn on Investigations and pick
+a built-in investigation for your first manual run. Investigations send selected tenant data
+to the chosen model endpoint; review its data handling before running one.

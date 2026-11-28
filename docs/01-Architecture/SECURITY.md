@@ -335,11 +335,27 @@ always dropped); sign-ins, failures, setup and password changes are written to t
 ### Accounts
 
 - `users` table: username (lowercased, unique) and an **argon2id** hash (`Bun.password`).
-- **First run:** while no account exists, `/login` offers "Create the admin account". It is
-  open only for 30 minutes after the process starts so a stranger can't claim a fresh,
-  reachable install; after that, restart or use the host CLI.
-- **Lockout:** 5 failed sign-ins lock that username for 15 minutes (in memory). Unknown
-  usernames cost the same as wrong passwords and return the same message.
+- **First run:** while no account exists, `/login` offers "Create the admin account". It
+  needs a setup code, HMAC-SHA256(master key, `argus:setup-code:v1`) shown as 16 hex
+  digits, which Argus prints in its log (once per process, on the first health probe or
+  setup page load) and `bun run auth:setup-code` prints on the host. A stranger who reaches
+  a fresh install can't claim it without host access. Wrong codes are throttled per address.
+- **Throttling, not lockout:** failures are counted per address + username (3 free, then
+  1 s doubling to 15 min), per address (20 free across usernames, same delays) and per
+  username from any address (10 free, at most 30 s). The client address is the right-most
+  `X-Forwarded-For` entry, which the container's HTTPS front sets to the real peer. A
+  correct sign-in clears the address + username and username counts; counts expire after
+  an hour without failures and live in memory. Unknown usernames cost the same as wrong
+  passwords and return the same message.
+- **Cross-site writes:** the proxy refuses (403) a POST/PUT/PATCH/DELETE whose
+  `Sec-Fetch-Site` is not `same-origin`/`none` or whose `Origin` host differs from the
+  request host (`X-Forwarded-Host` behind the HTTPS front). Requests without these headers
+  (scripts with the bearer key) are unaffected. This adds to `SameSite=Lax`.
+- **Outbound URLs (SSRF):** webhook URLs are checked on save and again before each
+  delivery: loopback, RFC 1918, CGNAT, link-local, multicast, reserved and IPv6
+  ULA/link-local addresses are refused (also when a name resolves to one, or for IPv4-mapped
+  IPv6), unless the host is in `ARGUS_ALLOWED_PRIVATE_HOSTS`; redirects are not followed.
+  AI base URLs may be on the LAN (Ollama) but not link-local (cloud metadata).
 - **Recovery:** `bun run auth:reset-password <username>` on the host sets a random
   password (creating the account if needed).
 - **Session revocation:** each user has a `sessions_revoked_at` time. A session issued

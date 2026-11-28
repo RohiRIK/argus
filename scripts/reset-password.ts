@@ -4,8 +4,8 @@
  *   bun run auth:reset-password <username>            # prints a new random password
  *   docker exec argus bun run auth:reset-password admin
  *
- * Use it to recover a forgotten password, or to create the first account when
- * the first-run window on the sign-in page has closed.
+ * Use it to recover a forgotten password, or to create the first account
+ * without the sign-in page.
  */
 import { randomBytes } from "node:crypto";
 import { runMigrations } from "../src/db/migrate";
