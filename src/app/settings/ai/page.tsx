@@ -7,6 +7,9 @@ import { useCurrentUser } from "@/lib/use-current-user";
 import { cn } from "@/lib/utils";
 import type { AiProviderId, AiProviderInfo } from "@/services/ai/providers";
 
+/** Legal disclaimer on the Argus website (covers the experimental AI features). */
+const DISCLAIMER_URL = "https://argus.rohi-lab.org/disclaimer#ai";
+
 interface AiView {
   enabled: boolean;
   provider: AiProviderId | null;
@@ -87,6 +90,17 @@ function Notice({
             </li>
           </ul>
         )}
+        <p className="text-xs text-fg-muted">
+          <a
+            href={DISCLAIMER_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium text-primary hover:underline"
+            data-testid="ai-disclaimer-link"
+          >
+            Read the full disclaimer
+          </a>
+        </p>
         {accepted ? (
           <p className="pt-1 text-[11px] text-fg-muted/80" data-testid="ai-notice-accepted">
             Accepted by {accepted.acceptedBy} on {fmtDate(accepted.acceptedAt)}.
