@@ -92,6 +92,14 @@ export class ConflictError extends ArgusError {
   readonly retryable = false;
 }
 
+/** A background part Argus needs (e.g. the run worker) is not available right now. */
+export class UnavailableError extends ArgusError {
+  override name = "UnavailableError";
+  readonly code = "UnavailableError";
+  readonly status = 503;
+  readonly retryable = true;
+}
+
 export class DispatchError extends ArgusError {
   override name = "DispatchError";
   readonly code = "DispatchError";

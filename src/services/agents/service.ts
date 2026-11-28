@@ -166,9 +166,8 @@ export async function decideProposal(
   const start =
     deps.startAudit ??
     (async (policyId: string) => {
-      const { enqueueAutomationRun } = await import("@/services/automations/engine");
-      const fresh = automationPoliciesDao.findById(policyId);
-      if (fresh) await enqueueAutomationRun(fresh, { trigger: "manual" });
+      const { enqueueAutomationRun } = await import("@/services/run-queue");
+      if (automationPoliciesDao.findById(policyId)) enqueueAutomationRun(policyId, { trigger: "manual" });
     });
   // The audit run is a read-only plan; it runs in the background.
   void start(policy.id).catch(() => undefined);

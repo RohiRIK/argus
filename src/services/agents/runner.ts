@@ -8,7 +8,7 @@ import { agentsAppReadiness } from "@/services/ai/connections";
 import { aiConfigService } from "@/services/ai/config";
 import { languageModel, providerErrorMessage, savedModelSettings } from "@/services/ai/model";
 import { liveAgentsGraphTransport, type AgentGraphTransport } from "@/services/graph/agents-client";
-import { withConcurrencyLimit } from "@/services/run-queue";
+import { runQueueDao } from "@/db/dao/run-queue";
 import {
   AGENT_TOOL_IDS,
   FINDINGS_TOOL,
@@ -45,8 +45,9 @@ const RUN_TIMEOUT_MS = 10 * 60_000;
 const g = globalThis as unknown as { __argusAgentRuns?: Set<string> };
 const inFlight: Set<string> = (g.__argusAgentRuns ??= new Set());
 
+/** True while the investigation runs here, or has a queued/running row (possibly in the worker). */
 export function isAgentRunning(agentId: string): boolean {
-  return inFlight.has(agentId);
+  return inFlight.has(agentId) || Boolean(runQueueDao.activeFor("agent", agentId));
 }
 
 /** Throw unless AI investigations are on and a model is saved. */
@@ -120,7 +121,8 @@ export async function runAgent(agentId: string, opts: RunAgentOptions, deps: Run
   const steps: AgentStep[] = [];
   let finished: AgentRun | undefined;
   try {
-    finished = await withConcurrencyLimit(async () => {
+    // The concurrency cap (ARGUS_MAX_CONCURRENT_AGENTS) is applied when the worker claims the queued run.
+    finished = await (async () => {
       const toolIds = agent.tools.filter((t): t is AgentToolId => (AGENT_TOOL_IDS as readonly string[]).includes(t));
       const tools: ToolSet = buildAgentTools({
         runId: run.id,
@@ -197,7 +199,7 @@ export async function runAgent(agentId: string, opts: RunAgentOptions, deps: Run
         summary: submitted.summary,
         findings: submitted.findings,
       });
-    });
+    })();
   } catch (err) {
     finished = agentRunsDao.finish(run.id, { status: "failed", steps, errorMessage: providerErrorMessage(err) });
   } finally {
