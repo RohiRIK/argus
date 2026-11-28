@@ -10,6 +10,7 @@ import { executionsDao } from "@/db/dao/executions";
 import { auditDao } from "@/db/dao/audit";
 import { agentsDao, agentRunsDao } from "@/db/dao/agents";
 import type { Agent, AutomationPolicy, Job } from "@/db/schema";
+import { MAINTENANCE_CRON, dailyBackupDue, runMaintenance } from "@/services/maintenance";
 
 /** Resolve a job's effective cron expression, or null if invalid/missing. */
 export function resolveCron(
@@ -241,6 +242,37 @@ export function removeAgent(id: string): void {
   }
 }
 
+const MAINTENANCE_KEY = "system:maintenance";
+/** Delay before a catch-up backup at boot, so it never competes with startup. */
+const MAINTENANCE_CATCHUP_MS = 2 * 60_000;
+
+function safeMaintenance(): void {
+  try {
+    runMaintenance();
+  } catch (err) {
+    // runMaintenance records its own failures; this only guards the cron callback.
+    console.error("[argus] maintenance failed:", err);
+  }
+}
+
+/** Daily database snapshot + history cleanup (src/services/maintenance.ts). */
+function scheduleMaintenanceTask(): void {
+  const timezone = settingsDao.get().timezone || "UTC";
+  state.tasks.set(MAINTENANCE_KEY, cron.schedule(MAINTENANCE_CRON, safeMaintenance, { timezone }));
+}
+
+/** At boot: if the host was off at the daily time, take the missed snapshot shortly after start. */
+function scheduleMaintenanceCatchUp(): void {
+  if (process.env.NODE_ENV === "test") return;
+  try {
+    if (!dailyBackupDue()) return;
+  } catch {
+    return;
+  }
+  const timer = setTimeout(safeMaintenance, MAINTENANCE_CATCHUP_MS);
+  (timer as { unref?: () => void }).unref?.();
+}
+
 /** Start cron tasks for all active jobs and automation policies. Idempotent (safe under HMR). */
 export function startScheduler(): { scheduled: number; skipped: number } {
   if (state.started) return { scheduled: scheduledJobIds().length, skipped: 0 };
@@ -263,6 +295,8 @@ export function startScheduler(): { scheduled: number; skipped: number } {
   for (const agent of agentsDao.active()) {
     scheduleAgentTask(agent);
   }
+  scheduleMaintenanceTask();
+  scheduleMaintenanceCatchUp();
   return { scheduled, skipped };
 }
 
@@ -274,6 +308,7 @@ export function rescheduleAll(): { scheduled: number } {
   for (const job of jobsDao.active()) if (scheduleTask(job)) scheduled++;
   for (const policy of automationPoliciesDao.active()) scheduleAutomationTask(policy);
   for (const agent of agentsDao.active()) scheduleAgentTask(agent);
+  scheduleMaintenanceTask();
   state.started = true;
   return { scheduled };
 }
@@ -291,7 +326,7 @@ export function isSchedulerStarted(): boolean {
 
 /** Ids of jobs with a live scheduled task (observability / tests). */
 export function scheduledJobIds(): string[] {
-  return [...state.tasks.keys()].filter((k) => !k.startsWith("auto:") && !k.startsWith("agent:"));
+  return [...state.tasks.keys()].filter((k) => !k.startsWith("auto:") && !k.startsWith("agent:") && !k.startsWith("system:"));
 }
 
 /** Ids of automation policies with a live scheduled task. */

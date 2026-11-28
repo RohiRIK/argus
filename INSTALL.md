@@ -44,7 +44,8 @@ To make one yourself:
 export ARGUS_MASTER_KEY=$(openssl rand -hex 32)
 ```
 
-> ⚠️ If the key is lost, every stored credential becomes **irrecoverable**. Back up `.env`.
+> ⚠️ If the key is lost, every stored credential becomes **irrecoverable**, and database
+> snapshots can't be restored with their credentials. Back up `.env` somewhere other than the server.
 
 All other secrets (Entra ID tenant/client IDs, private key / secret, mailbox address) are configured in **Settings → Integrations** and stored encrypted in SQLite — never in `.env`.
 
@@ -148,6 +149,8 @@ else can reach.
 | `PORT` | `8100` | HTTP port (`8101` for `dev:isolated` / `start:dev`) |
 | `ARGUS_ENV` | `production` | Runtime label (`production` \| `staging` \| `dev`) shown in `/api/health` & sidebar badge |
 | `ARGUS_DB_PATH` | `./data/argus.db` | SQLite file path |
+| `ARGUS_BACKUP_DIR` | `backups/` next to the DB | Where database snapshots are written |
+| `ARGUS_BACKUP_KEEP` | `7` | Daily snapshots to keep (pre-migration and manual: 3 each) |
 | `ARGUS_MAX_CONCURRENT_RUNS` | `4` | Max scheduled jobs running Graph queries at once |
 | `ARGUS_AUTH_MODE` | `access-key` | Sign-in required (username + password); `off` only on an unreachable host |
 | `ARGUS_BIND` | `0.0.0.0` | Docker Compose only: host interface the port is published on |
@@ -155,6 +158,38 @@ else can reach.
 | `ARGUS_TLS_HOSTNAMES` | — | Extra names/IPs for the self-signed certificate (comma separated) |
 | `ARGUS_TLS_CERT_FILE` / `ARGUS_TLS_KEY_FILE` | — | Your own PEM certificate and key (both or neither) |
 | `ARGUS_INTERNAL_PORT` | `8180` | Container: loopback port of the app behind the HTTPS front |
+
+---
+
+## Backups and history retention
+
+Argus snapshots its whole database every day at **03:17** (Argus timezone) with SQLite
+`VACUUM INTO`, and again before applying migrations on an upgrade. If the host was off at
+03:17, the missed snapshot is taken two minutes after the next start. Snapshots land in
+`backups/` next to the database (in Docker: inside the `argus-data` volume, at
+`/app/data/backups/`), as `argus-<UTC time>-<daily|pre-migrate|manual>.db`, readable only
+by the Argus user. The newest 7 daily snapshots are kept (`ARGUS_BACKUP_KEEP`).
+
+```bash
+docker exec argus bun run db:backup          # take one now
+docker exec argus bun run db:backup --list   # list snapshots
+docker cp argus:/app/data/backups ./argus-backups   # copy them off the host
+```
+
+A snapshot in the same volume does not survive losing the volume or the disk: copy
+`backups/` to other storage, or point `ARGUS_BACKUP_DIR` at a mounted backup location.
+Vault values inside a snapshot are still encrypted, so a snapshot only restores with the
+**same `ARGUS_MASTER_KEY`**: keep the key somewhere other than the server.
+
+**Restore:** stop Argus, replace the database file with the snapshot, delete any
+`argus.db-wal` and `argus.db-shm` next to it, and start Argus with the same master key.
+
+Right after the snapshot, history older than **Settings → Data retention** (default 90 days) is
+deleted: report runs and their logs, closed alert incidents, automation runs and AI
+investigation runs. The audit log is kept at least 365 days. Never deleted: unfinished
+runs, the newest run of each job, automation runs that still hold a change you can roll
+back, and investigations with a proposal waiting for approval. Each pass is recorded in the
+audit log (`maintenance.backup`, `maintenance.retention`).
 
 ---
 
