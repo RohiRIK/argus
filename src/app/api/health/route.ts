@@ -2,8 +2,8 @@ import { getRawDb } from "@/db/client";
 import { integrationsDao } from "@/db/dao/integrations";
 import { getEnv, hasMasterKey } from "@/config/env";
 import { vaultService } from "@/services/vault/vault";
-import { ensureSchedulerStarted } from "@/services/scheduler";
-import { activeRunCount } from "@/services/run-queue";
+import { ensureBackgroundStarted } from "@/services/worker";
+import { queueStatus } from "@/services/run-queue";
 import { ok, fail } from "@/lib/api";
 import { isAuthenticated } from "@/lib/auth/access";
 import pkg from "../../../../package.json";
@@ -17,8 +17,9 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: Request) {
   try {
-    // Boot the cron scheduler on first health probe (Docker hits this on start).
-    ensureSchedulerStarted();
+    // Boot the cron scheduler and run worker on first health probe (Docker hits
+    // this on start). A web-only process (ARGUS_PROCESS_ROLE=web) starts neither.
+    ensureBackgroundStarted();
     const env = getEnv();
     const raw = getRawDb();
     const journalMode = (raw.query("PRAGMA journal_mode;").get() as { journal_mode: string })
@@ -42,7 +43,7 @@ export async function GET(req: Request) {
       },
       integrationStatus: m365?.status ?? "disconnected",
       automationIntegrationStatus: m365Auto?.status ?? "disconnected",
-      queue: { active: activeRunCount() },
+      queue: queueStatus(),
       auth: { mode: env.ARGUS_AUTH_MODE },
       version: pkg.version,
       timestamp: new Date().toISOString(),

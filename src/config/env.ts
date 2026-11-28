@@ -23,6 +23,14 @@ const envSchema = z.object({
   // burst when many jobs share a fire time (e.g. all "daily" at 08:00) so the
   // tenant isn't throttled. Excess runs queue. See scheduler runQueue.
   ARGUS_MAX_CONCURRENT_RUNS: z.coerce.number().int().positive().max(64).default(4),
+  // AI investigations get their own cap (review finding 16): a 10-minute
+  // investigation must never hold a slot that scheduled reports need.
+  ARGUS_MAX_CONCURRENT_AGENTS: z.coerce.number().int().positive().max(16).default(1),
+  // Which part of Argus this process runs (src/services/worker.ts):
+  //   all    — web + scheduler + queue worker in one process (default; `bun run dev`)
+  //   web    — UI and API only; runs are queued for a separate worker
+  //   worker — scheduler + queue worker only (`bun run worker`, the argus-worker service)
+  ARGUS_PROCESS_ROLE: z.enum(["all", "web", "worker"]).default("all"),
   ARGUS_ENV: z.enum(["production", "staging", "dev"]).default("production"),
   // Operator access gate (src/proxy.ts). "access-key" (default) requires the
   // access key derived from ARGUS_MASTER_KEY; "off" is only for a host nobody

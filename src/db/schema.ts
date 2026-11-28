@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, real, index } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, index, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 /**
@@ -599,3 +599,53 @@ export type Agent = typeof agents.$inferSelect;
 export type NewAgent = typeof agents.$inferInsert;
 export type AgentRun = typeof agentRuns.$inferSelect;
 export type AgentProposal = typeof agentProposals.$inferSelect;
+
+/**
+ * Durable run queue (review findings 2, 14, 16). The web process only inserts a
+ * row; a worker claims it with a lease, runs it and records the result id. A
+ * lease that is not renewed (worker stopped or crashed) is retried up to
+ * `maxAttempts`. The partial unique index keeps one queued/running row per
+ * target, which is the per-job lock across processes.
+ */
+export type RunQueueKind = "job" | "automation" | "agent";
+export type RunQueueStatus = "queued" | "running" | "done" | "failed";
+export const runQueue = sqliteTable("run_queue", {
+  id: text("id").primaryKey(),
+  kind: text("kind", { enum: ["job", "automation", "agent"] }).notNull(),
+  targetId: text("target_id").notNull(),
+  /** Run options the handler needs (trigger, deliver, mode override, actor). */
+  payload: text("payload", { mode: "json" }).$type<Record<string, unknown>>().notNull().default({}),
+  status: text("status", { enum: ["queued", "running", "done", "failed"] }).notNull().default("queued"),
+  attempts: integer("attempts").notNull().default(0),
+  maxAttempts: integer("max_attempts").notNull().default(3),
+  /** Not claimable before this instant (retry backoff). */
+  availableAt: text("available_at").notNull(),
+  leaseOwner: text("lease_owner"),
+  leaseExpiresAt: text("lease_expires_at"),
+  /** Execution / automation run / agent run id once the handler created it. */
+  resultId: text("result_id"),
+  lastError: text("last_error"),
+  /** ArgusError code of a final failure, so the web can answer with the same status. */
+  errorCode: text("error_code"),
+  createdAt: text("created_at").notNull().default(nowIso),
+  startedAt: text("started_at"),
+  finishedAt: text("finished_at"),
+}, (t) => ({
+  claim: index("idx_run_queue_claim").on(t.status, t.availableAt),
+  activeTarget: uniqueIndex("uq_run_queue_active_target")
+    .on(t.kind, t.targetId)
+    .where(sql`status IN ('queued', 'running')`),
+  finished: index("idx_run_queue_finished").on(t.finishedAt),
+}));
+export type RunQueueItem = typeof runQueue.$inferSelect;
+
+/** Liveness of worker processes (health page, "is anyone picking up runs?"). */
+export const workerHeartbeats = sqliteTable("worker_heartbeats", {
+  id: text("id").primaryKey(),
+  role: text("role").notNull(),
+  pid: integer("pid").notNull(),
+  hostname: text("hostname").notNull().default(""),
+  startedAt: text("started_at").notNull(),
+  seenAt: text("seen_at").notNull(),
+});
+export type WorkerHeartbeat = typeof workerHeartbeats.$inferSelect;

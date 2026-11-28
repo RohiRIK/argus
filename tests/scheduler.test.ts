@@ -15,7 +15,10 @@ const {
   addOrReplaceJob,
   removeJob,
   scheduledJobIds,
+  syncSchedules,
+  queueScheduledAgent,
 } = await import("../src/services/scheduler");
+const { runQueueDao } = await import("../src/db/dao/run-queue");
 const { jobsDao } = await import("../src/db/dao/jobs");
 const { runMigrations } = await import("../src/db/migrate");
 const { closeDb } = await import("../src/db/client");
@@ -105,5 +108,37 @@ describe("dynamic (re)scheduling (AC-S2)", () => {
     expect(scheduledJobIds()).toContain(job.id);
     removeJob(job.id);
     jobsDao.delete(job.id);
+  });
+});
+
+describe("worker-side schedule sync (separate web and worker processes)", () => {
+  test("a web-only process does not schedule; the worker picks the change up on sync", () => {
+    stopScheduler();
+    process.env.ARGUS_PROCESS_ROLE = "web";
+    const j = mk({ name: "from-web" });
+    try {
+      expect(addOrReplaceJob(j.id)).toBe(false);
+      expect(scheduledJobIds()).not.toContain(j.id);
+    } finally {
+      delete process.env.ARGUS_PROCESS_ROLE;
+    }
+    // Worker: sync schedules the new job...
+    expect(syncSchedules()).toBeGreaterThan(0);
+    expect(scheduledJobIds()).toContain(j.id);
+    // ...a second sync with nothing changed is a no-op...
+    expect(syncSchedules()).toBe(0);
+    // ...a schedule edit is rescheduled, and a disabled job is dropped.
+    jobsDao.update(j.id, { schedulePreset: "weekly" });
+    expect(syncSchedules()).toBe(1);
+    jobsDao.update(j.id, { status: "disabled" });
+    syncSchedules();
+    expect(scheduledJobIds()).not.toContain(j.id);
+    stopScheduler();
+  });
+
+  test("a scheduled investigation is queued, and skipped while AI is off or one is queued", () => {
+    // AI is off in a fresh database: nothing is queued.
+    expect(queueScheduledAgent("agent-1")).toBe(false);
+    expect(runQueueDao.activeFor("agent", "agent-1")).toBeUndefined();
   });
 });

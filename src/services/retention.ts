@@ -34,10 +34,14 @@ export interface RetentionResult {
     audit: number;
     baselines: number;
     executionRows: number;
+    /** Finished run_queue rows (the history itself lives in executions / runs). */
+    runQueue: number;
   };
 }
 
 const DAY_MS = 86_400_000;
+/** Finished run_queue rows are kept at most this long. */
+export const QUEUE_KEEP_DAYS = 7;
 
 export function pruneHistory(retentionDays: number, now: Date = new Date()): RetentionResult {
   const days = Math.max(1, Math.floor(retentionDays));
@@ -84,7 +88,13 @@ export function pruneHistory(retentionDays: number, now: Date = new Date()): Ret
       cutoff,
     ),
     audit: run(`DELETE FROM audit WHERE created_at < ?1`, auditCutoff),
+    // Queue rows are only bookkeeping; a week is plenty to debug a retry.
+    runQueue: run(
+      `DELETE FROM run_queue WHERE status IN ('done', 'failed') AND finished_at < ?1`,
+      new Date(now.getTime() - Math.min(days, QUEUE_KEEP_DAYS) * DAY_MS).toISOString(),
+    ),
   }))();
+  run(`DELETE FROM worker_heartbeats WHERE seen_at < ?1`, new Date(now.getTime() - DAY_MS).toISOString());
 
   return {
     retentionDays: days,

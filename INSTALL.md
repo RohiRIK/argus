@@ -151,13 +151,39 @@ else can reach.
 | `ARGUS_DB_PATH` | `./data/argus.db` | SQLite file path |
 | `ARGUS_BACKUP_DIR` | `backups/` next to the DB | Where database snapshots are written |
 | `ARGUS_BACKUP_KEEP` | `7` | Daily snapshots to keep (pre-migration and manual: 3 each) |
-| `ARGUS_MAX_CONCURRENT_RUNS` | `4` | Max scheduled jobs running Graph queries at once |
+| `ARGUS_MAX_CONCURRENT_RUNS` | `4` | Max reports and automations running at once |
+| `ARGUS_MAX_CONCURRENT_AGENTS` | `1` | Max AI investigations running at once (separate from the reports' limit) |
+| `ARGUS_PROCESS_ROLE` | `all` | `all` = web + scheduler + run worker in one process; `web` = UI/API only; `worker` = scheduler + runs only (`bun run worker`) |
 | `ARGUS_AUTH_MODE` | `access-key` | Sign-in required (username + password); `off` only on an unreachable host |
 | `ARGUS_BIND` | `0.0.0.0` | Docker Compose only: host interface the port is published on |
 | `ARGUS_TLS` | `on` | Container: HTTPS on `PORT` (`off` = plain HTTP) |
 | `ARGUS_TLS_HOSTNAMES` | — | Extra names/IPs for the self-signed certificate (comma separated) |
 | `ARGUS_TLS_CERT_FILE` / `ARGUS_TLS_KEY_FILE` | — | Your own PEM certificate and key (both or neither) |
 | `ARGUS_INTERNAL_PORT` | `8180` | Container: loopback port of the app behind the HTTPS front |
+
+---
+
+## Web and worker containers
+
+`docker-compose.yml` runs two services from the same image and the same `argus-data`
+volume:
+
+- **`argus`** (`ARGUS_PROCESS_ROLE=web`): HTTPS, the UI and the API. It applies
+  migrations at start.
+- **`argus-worker`** (`bun run worker`, `ARGUS_PROCESS_ROLE=worker`): the cron scheduler,
+  the daily maintenance, and every report, automation and AI investigation run.
+
+Runs go through a `run_queue` table in the database. "Run now" and cron only add a row,
+and the worker claims it with a 30-second lease that it keeps renewing. If the worker
+stops or restarts in the middle of a run, the lease runs out and the run is queued again
+(up to 3 attempts, 2 for AI investigations). The unfinished history row is marked
+*interrupted*. A UI deploy therefore never kills a run, and a long investigation never
+slows the interface. Job and schedule edits made in the UI reach the worker within 15
+seconds. `GET /api/health` (signed in) shows the queue depth and the live workers.
+
+To run everything in one container instead, set `ARGUS_PROCESS_ROLE: all` on `argus`
+and remove the `argus-worker` service. That is also the default for `bun run dev`,
+`bun run start` and a plain `docker run`.
 
 ---
 

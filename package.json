@@ -27,6 +27,7 @@
     "auth:access-key": "bun run scripts/access-key.ts",
     "auth:reset-password": "bun run scripts/reset-password.ts",
     "start:container": "bun run scripts/container-start.ts",
+    "worker": "bun run scripts/worker.ts",
     "docs:catalog": "bun run scripts/generate-catalog-doc.ts",
     "docs:catalog:check": "bun run scripts/generate-catalog-doc.ts --check"
   },

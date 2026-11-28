@@ -15,6 +15,9 @@ services:
       ARGUS_MASTER_KEY: ${ARGUS_DEV_MASTER_KEY:-${ARGUS_MASTER_KEY:?Set ARGUS_DEV_MASTER_KEY or ARGUS_MASTER_KEY}}
       ARGUS_ENV: dev
       ARGUS_DB_PATH: /app/data/argus-dev.db
+      # UI and API only: reports, automations and AI investigations run in
+      # argus-dev-worker below. Set "all" (and remove the worker) for one container.
+      ARGUS_PROCESS_ROLE: web
       PORT: "8100"
       ARGUS_AUTH_MODE: ${ARGUS_AUTH_MODE:-access-key}
       ARGUS_TLS: ${ARGUS_TLS:-on}
@@ -26,6 +29,40 @@ services:
       #   ARGUS_TLS_KEY_FILE: /certs/privkey.pem
     volumes:
       - argus-dev-data:/app/data
+    restart: unless-stopped
+
+  # Scheduler + run queue worker: same image and volume, different command.
+  # Runs survive a restart of either container (they are rows in run_queue).
+  argus-dev-worker:
+    image: ghcr.io/rohirik/argus:${ARGUS_IMAGE_TAG:-dev}
+    build: .
+    container_name: argus-dev-worker
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    command: ["bun", "run", "worker"]
+    environment:
+      ARGUS_MASTER_KEY: ${ARGUS_DEV_MASTER_KEY:-${ARGUS_MASTER_KEY:?Set ARGUS_DEV_MASTER_KEY or ARGUS_MASTER_KEY}}
+      ARGUS_ENV: dev
+      ARGUS_DB_PATH: /app/data/argus-dev.db
+      ARGUS_PROCESS_ROLE: worker
+      # Reports + automations at once, and AI investigations at once (separate limits).
+      ARGUS_MAX_CONCURRENT_RUNS: ${ARGUS_MAX_CONCURRENT_RUNS:-4}
+      ARGUS_MAX_CONCURRENT_AGENTS: ${ARGUS_MAX_CONCURRENT_AGENTS:-1}
+    volumes:
+      - argus-dev-data:/app/data
+    depends_on:
+      # The web container applies migrations at start.
+      argus-dev:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bun", "run", "scripts/worker.ts", "--check"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    # SIGTERM lets runs in progress finish for up to 25 s; unfinished ones are retried.
+    stop_grace_period: 30s
     restart: unless-stopped
 
 volumes:

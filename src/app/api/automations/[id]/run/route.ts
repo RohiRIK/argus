@@ -5,7 +5,8 @@ import {
   automationLogsDao,
   automationPoliciesDao,
 } from "@/db/dao/automations";
-import { enqueueAutomationRun } from "@/services/automations/engine";
+import { automationRunsDao } from "@/db/dao/automations";
+import { enqueueAutomationRun, waitForRun } from "@/services/run-queue";
 import { ConflictError, NotFoundError } from "@/lib/errors";
 import { actorFrom, assertEnforceAllowed, recordEnforceDecision } from "@/services/automations/safety";
 import { ok, fail } from "@/lib/api";
@@ -39,18 +40,18 @@ export async function POST(req: Request, { params }: Ctx) {
       recordEnforceDecision("automation.enforce_run", actorFrom(req), { policyId: id, policyName: policy.name });
     }
 
-    const res = await enqueueAutomationRun(policy, {
-      modeOverride,
-      trigger: "manual",
-    });
-    if (!res.ran || !res.run) {
+    const queued = enqueueAutomationRun(policy.id, { modeOverride, trigger: "manual" });
+    if (!queued) {
       throw new ConflictError(`Automation policy "${policy.name}" is already running`);
     }
+    const done = await waitForRun(queued.id, { until: "done" });
+    const run = done.resultId ? automationRunsDao.findById(done.resultId) : undefined;
+    if (!run) throw new Error("The automation run finished without a run record.");
 
     return ok({
-      run: res.run,
-      actions: automationActionsDao.forRun(res.run.id),
-      logs: automationLogsDao.forRun(res.run.id),
+      run,
+      actions: automationActionsDao.forRun(run.id),
+      logs: automationLogsDao.forRun(run.id),
     });
   } catch (err) {
     return fail(err);
