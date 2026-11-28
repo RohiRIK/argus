@@ -1,6 +1,19 @@
 <div class="hl-grid">
+  <article class="hl hl-next">
+    <p class="hl-tag">Unreleased · on dev</p>
+    <h3>AI investigations, backups, worker queue and API tokens</h3>
+    <ul>
+      <li><strong>AI investigations (experimental):</strong> read-only agents with findings, many model providers, and setup locked until the notice is accepted.</li>
+      <li><strong>Backups:</strong> daily database snapshots, optional encrypted off-server copies (S3, S3-compatible, Azure Blob) and retention for all history.</li>
+      <li><strong>Durable run queue</strong> and a separate worker container.</li>
+      <li><strong>API tokens</strong>, a versioned <code>/api/v1</code> and an OpenAPI 3.1 spec.</li>
+      <li><strong>Hardening:</strong> first-admin setup code, sign-in throttling, cross-site write and outbound URL guards, sessions ended on password change, a slimmer read-only container.</li>
+      <li><strong>Fixes:</strong> automation notification emails now send; stale Entra devices are report-only.</li>
+    </ul>
+    <p class="hl-more"><a href="#unreleased">Full notes&nbsp;↓</a></p>
+  </article>
   <article class="hl hl-latest">
-    <p class="hl-tag">v0.5.0 · 2026-11-27 · latest</p>
+    <p class="hl-tag">v0.5.0 · 2026-11-27 · latest release</p>
     <h3>Automations, sign-in and HTTPS</h3>
     <ul>
       <li><strong>19 automations</strong> in the same catalog as the reports, in four solution packs. Audit first, Enforce on explicit confirmation, per-run change limit, before/after snapshots and one-click rollback.</li>

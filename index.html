@@ -68,7 +68,7 @@
         </a>
         <a class="btn btn-ghost" href="#quick-start">Quick start <span aria-hidden="true">→</span></a>
       </div>
-      <a class="whats-new" href="/changelog"><span class="wn-tag">v0.5.0</span><span class="wn-text">Automations with Audit, Enforce and rollback, plus sign-in and HTTPS</span><span class="wn-arrow" aria-hidden="true">→</span></a>
+      <a class="whats-new" href="/changelog"><span class="wn-tag">v0.5.0</span><span class="wn-text">Automations with Audit, Enforce and rollback, plus sign-in and HTTPS. Next: AI investigations, backups, API tokens</span><span class="wn-arrow" aria-hidden="true">→</span></a>
       <ul class="trust" aria-label="Project facts">
         <li>MIT licensed</li><li>26 reports</li><li>19 automations</li><li>One container</li><li>amd64 + arm64 images</li><li>v0.5.0</li>
       </ul>
@@ -159,6 +159,22 @@
       <li>One run per policy at a time, with the same email templates, audit trail and restart handling as reports.</li>
     </ul>
     <p class="note"><a href="https://github.com/RohiRIK/argus/blob/main/docs/04-Guides/automations.md">Automations guide&nbsp;→</a></p>
+  </div>
+</section>
+
+<section class="section" id="next" aria-labelledby="next-h">
+  <div class="wrap">
+    <p class="eyebrow">Next release <span class="badge-new">On dev</span></p>
+    <h2 id="next-h" class="h2">What is coming after v0.5.0</h2>
+    <p class="intro">These features are merged on the <code>dev</code> branch and are not in a tagged release yet. Details are in the <a href="/changelog#unreleased">changelog</a>.</p>
+    <div class="grid-3 features">
+      <article class="card"><h3>AI investigations (experimental)</h3><p>Scheduled or on-demand agents read your reports and Graph data through a separate read-only Entra app and email their findings. Anything they suggest is a proposal; an admin approves it into an Audit-mode automation. Setup stays locked until you accept the <a href="/disclaimer#ai">experimental notice</a>.</p></article>
+      <article class="card"><h3>Bring your own model</h3><p>Saved model connections with a default and a per-investigation override. Anthropic, OpenAI, Gemini, Azure OpenAI, OpenRouter, Ollama, Groq, Mistral, xAI, DeepSeek and more, with live model lists. Keys live in the vault.</p></article>
+      <article class="card"><h3>Backups you can restore</h3><p>A daily snapshot of the whole database, plus one before every migration. Optional encrypted copies to S3, S3-compatible storage or Azure Blob with write-only credentials. Retention now covers every history table.</p></article>
+      <article class="card"><h3>Durable queue and worker</h3><p>Runs are stored in SQLite, so a restart no longer drops them. A separate worker container claims runs with a renewable lease, retries what was interrupted and catches up a fire missed during a deploy.</p></article>
+      <article class="card"><h3>API tokens and OpenAPI</h3><p>Revocable, role-scoped tokens for a versioned <code>/api/v1</code>, with an OpenAPI 3.1 document generated from the same schemas the routes validate. Tokens never reach users, the vault or settings.</p></article>
+      <article class="card"><h3>Harder to attack</h3><p>A setup code for the first admin, sign-in throttling instead of lockout, a cross-site write guard, an outbound URL guard for webhooks and AI endpoints, sessions ended on password change, and a read-only, slimmer container with the master key as a file secret.</p></article>
+    </div>
   </div>
 </section>
 
