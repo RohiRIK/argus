@@ -112,6 +112,35 @@ Local Bun runs (`./install.sh`, `bun run dev`) stay on plain `http://localhost`.
 
 ---
 
+## Container hardening
+
+`docker-compose.yml` runs the container with a **read-only root filesystem** (only the
+data volume, `/tmp` and Next's cache are writable), **no Linux capabilities**
+(`cap_drop: [ALL]`), `no-new-privileges`, a memory limit (`ARGUS_MEM_LIMIT`, default `2g`)
+and `pids_limit: 512`. The image holds production dependencies only, and Bun is pinned to
+the same version as CI (`.bun-version`).
+
+**Master key as a Docker secret.** With `ARGUS_MASTER_KEY` in the environment, anyone who
+can run `docker inspect` sees it. To keep it out of the container config, put it in a file
+and point `ARGUS_MASTER_KEY_FILE` at it:
+
+```bash
+mkdir -p secrets && (umask 077; openssl rand -hex 32 > secrets/argus_master_key)
+sudo chown 1000:1000 secrets/argus_master_key   # the container's bun user
+```
+
+Then in `docker-compose.yml` delete the `ARGUS_MASTER_KEY:` line and uncomment
+`ARGUS_MASTER_KEY_FILE` and the two `secrets:` blocks. Moving an existing install? Write the
+**same** key into the file, or the vault can't be decrypted. Setting both variables is an
+error. `docker exec argus bun run auth:access-key` keeps working, because it reads the file.
+
+**Ollama on the Docker host.** Inside the container `localhost` is the container itself,
+so the default Ollama URL in **Settings → AI** is `http://host.docker.internal:11434/v1`
+(Compose maps that name to the host). Ollama must listen on an address the container can
+reach, e.g. `OLLAMA_HOST=0.0.0.0`.
+
+---
+
 ## Access and exposure
 
 Every page and API route requires signing in with a **username and password**, except
@@ -146,6 +175,7 @@ else can reach.
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `ARGUS_MASTER_KEY` | — (required) | Vault encryption key (64 hex chars) |
+| `ARGUS_MASTER_KEY_FILE` | — | Read the key from this file instead (Docker secret); not together with `ARGUS_MASTER_KEY` |
 | `PORT` | `8100` | HTTP port (`8101` for `dev:isolated` / `start:dev`) |
 | `ARGUS_ENV` | `production` | Runtime label (`production` \| `staging` \| `dev`) shown in `/api/health` & sidebar badge |
 | `ARGUS_DB_PATH` | `./data/argus.db` | SQLite file path |
@@ -158,6 +188,8 @@ else can reach.
 | `ARGUS_TLS_HOSTNAMES` | — | Extra names/IPs for the self-signed certificate (comma separated) |
 | `ARGUS_TLS_CERT_FILE` / `ARGUS_TLS_KEY_FILE` | — | Your own PEM certificate and key (both or neither) |
 | `ARGUS_INTERNAL_PORT` | `8180` | Container: loopback port of the app behind the HTTPS front |
+| `ARGUS_MEM_LIMIT` | `2g` | Docker Compose only: container memory limit |
+| `ARGUS_OLLAMA_URL` | `http://localhost:11434/v1` (image: `http://host.docker.internal:11434/v1`) | Default Ollama server URL in Settings → AI |
 
 ---
 
