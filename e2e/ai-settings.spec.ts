@@ -1,0 +1,28 @@
+import { expect, test } from "@playwright/test";
+
+test("AI setup dismisses the accepted notice and shows separate model and Entra steps", async ({ page }) => {
+  await page.goto("/settings/ai");
+  await expect(page.getByTestId("ai-enabled-badge")).toHaveText("Off");
+  const notice = page.getByTestId("ai-notice");
+  if (await notice.isVisible()) {
+    await page.getByTestId("ai-accept").check();
+    await page.getByTestId("ai-accept-submit").click();
+    await expect(notice).toHaveCount(0);
+  }
+  await page.reload();
+  await expect(page.getByTestId("ai-add-connection")).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByTestId("ai-disclaimer-link")).toHaveText("Data handling");
+  await expect(page.getByRole("link", { name: "Set up AI Agents app" })).toHaveAttribute("href", "/settings/integrations#integrations-section-agents");
+  await expect(page.getByTestId("ai-enable")).toHaveCount(0);
+  await expect(page.getByLabel("Provider", { exact: true })).toHaveCount(0);
+
+  await page.getByTestId("ai-add-connection").click();
+  await page.getByLabel("Where does the model run?").selectOption("self-managed");
+  await page.getByLabel("Provider", { exact: true }).selectOption("ollama");
+  await expect(page.getByLabel("Server URL")).toHaveValue("http://localhost:11434/v1");
+  await expect(page.getByText("The setup test sends synthetic input only.", { exact: false })).toBeVisible();
+  await expect(page.getByTestId("ai-save")).toBeDisabled();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByTestId("ai-provider-form")).toHaveCount(0);
+});

@@ -43,12 +43,14 @@ export function CatalogAgents({
   templates,
   addedByTemplate,
   heading,
+  firstRun = false,
 }: {
   aiEnabled: boolean;
   templates: CatalogAgentTemplate[];
   /** templateId → investigations already created from it. */
   addedByTemplate: Record<string, { id: string; name: string }[]>;
   heading?: boolean;
+  firstRun?: boolean;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -59,8 +61,8 @@ export function CatalogAgents({
   async function add(t: CatalogAgentTemplate) {
     setBusy(t.id);
     try {
-      const created = await agentApi<{ id: string }>("/api/agents", { method: "POST", body: JSON.stringify({ templateId: t.id }) });
-      toast.push(`"${t.name}" added. Run it now or wait for its schedule.`, "success");
+      const created = await agentApi<{ id: string }>("/api/agents", { method: "POST", body: JSON.stringify({ templateId: t.id, manual: firstRun }) });
+      toast.push(firstRun ? `"${t.name}" added. Run it manually when you’re ready.` : `"${t.name}" added. Run it now or wait for its schedule.`, "success");
       router.push(`/agents/${created.id}`);
     } catch (e) {
       toast.push(e instanceof Error ? e.message : "Could not add", "danger");
@@ -78,6 +80,7 @@ export function CatalogAgents({
           </Link>
         </div>
       )}
+      {firstRun && aiEnabled && <p className="text-sm text-fg-muted">Choose a template to run on demand. Nothing will be scheduled until you choose a schedule.</p>}
       {!aiEnabled && (
         <p className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-xs text-fg-muted" data-testid="catalog-agents-off">
           <span className="font-medium text-warning">AI investigations are turned off.</span> An admin turns them on in{" "}
@@ -104,7 +107,7 @@ export function CatalogAgents({
                   <div className="min-w-0">
                     <h3 className="truncate text-sm font-semibold leading-snug text-fg">{t.name}</h3>
                     <p className="truncate text-[11px] text-fg-muted">
-                      AI investigation · {CATEGORY_LABEL[t.category] ?? t.category} · runs {t.schedulePreset}
+                      AI investigation · {CATEGORY_LABEL[t.category] ?? t.category} · {firstRun ? "Run on demand" : `runs ${t.schedulePreset}`}
                     </p>
                   </div>
                 </div>
@@ -131,7 +134,7 @@ export function CatalogAgents({
                     data-testid={`catalog-agent-add-${t.id}`}
                     title={!aiEnabled ? "Turn on AI in Settings → AI first" : undefined}
                   >
-                    {busy === t.id ? "Adding…" : "Add"}
+                    {busy === t.id ? "Adding…" : firstRun ? "Add for manual run" : "Add"}
                   </Button>
                 )}
               </div>

@@ -16,6 +16,8 @@ const { AI_PROVIDER_IDS, AI_PROVIDERS } = await import("../src/services/ai/provi
 const { listModels } = await import("../src/services/ai/models");
 const { testModel, languageModel } = await import("../src/services/ai/model");
 const { aiConfigService } = await import("../src/services/ai/config");
+const { modelConnections } = await import("../src/services/ai/connections");
+const { integrationsDao } = await import("../src/db/dao/integrations");
 const { vaultService } = await import("../src/services/vault/vault");
 const { auditDao } = await import("../src/db/dao/audit");
 const { requiredRole } = await import("../src/lib/auth/roles");
@@ -103,7 +105,22 @@ describe("AI provider settings API", () => {
     expect(res.status).toBe(400);
   });
 
+  test("removes a stored key", async () => {
+    const b = await (await keyRoute.DELETE(req("DELETE", { provider: "anthropic" }))).json();
+    expect(b.data.keysStored).toEqual([]);
+    expect(vaultService.has("ai_key_anthropic")).toBe(false);
+  });
+
   test("turning on and off is audited", async () => {
+    const unverified = await enableRoute.POST(req("POST", { enabled: true }));
+    expect(unverified.status).toBe(400);
+    await modelConnections.verify("legacy-default", async () => ({ ok: true }));
+    const noGraph = await enableRoute.POST(req("POST", { enabled: true }));
+    expect(noGraph.status).toBe(400);
+    vaultService.set("agent_tenantId", "test-tenant");
+    vaultService.set("agent_clientId", "test-client");
+    vaultService.set("agent_clientSecret", "test-secret");
+    integrationsDao.upsert("microsoft365-agents", { name: "AI Agents", status: "connected" });
     const on = await (await enableRoute.POST(req("POST", { enabled: true }))).json();
     expect(on.data.enabled).toBe(true);
     expect(on.data.noticeCurrent).toBe(true);
@@ -118,12 +135,6 @@ describe("AI provider settings API", () => {
     const actions = auditDao.listForProvider("ai").map((a) => a.action);
     expect(actions).toContain("ai.enabled");
     expect(actions).toContain("ai.disabled");
-  });
-
-  test("removes a stored key", async () => {
-    const b = await (await keyRoute.DELETE(req("DELETE", { provider: "anthropic" }))).json();
-    expect(b.data.keysStored).toEqual([]);
-    expect(vaultService.has("ai_key_anthropic")).toBe(false);
   });
 
   test("writes are admin-only, reads are open to viewers", () => {

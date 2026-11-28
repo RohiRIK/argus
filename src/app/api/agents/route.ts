@@ -1,3 +1,4 @@
+import { modelConnections } from "@/services/ai/connections";
 import { aiConfigService } from "@/services/ai/config";
 import { AGENT_TEMPLATES } from "@/services/agents/templates";
 import { AGENT_TOOL_INFO, agentRunnableReports } from "@/services/agents/tools";
@@ -15,9 +16,12 @@ export async function GET() {
   try {
     const cfg = aiConfigService.get();
     const agents = agentsService.listWithStatus();
+    const modelConfig = modelConnections.choices();
     return ok(
       {
         ai: { enabled: cfg.enabled, provider: cfg.provider, model: cfg.model },
+        modelConnections: modelConfig.connections,
+        defaultConnectionId: modelConfig.defaultId,
         agents,
         pendingProposals: agentProposalsDao.list("pending").length,
         templates: AGENT_TEMPLATES,
@@ -38,8 +42,8 @@ export async function POST(req: Request) {
     const actor = req.headers.get(USER_HEADER) ?? "unknown";
     const raw = (await req.clone().json().catch(() => null)) as Record<string, unknown> | null;
     if (raw && typeof raw.templateId === "string") {
-      const { templateId } = await parseBody(req, agentFromTemplateSchema);
-      return ok(agentsService.createFromTemplate(templateId, actor));
+      const { templateId, manual } = await parseBody(req, agentFromTemplateSchema);
+      return ok(agentsService.createFromTemplate(templateId, actor, manual));
     }
     const input = await parseBody(req, agentInputSchema);
     return ok(agentsService.create(input, actor));

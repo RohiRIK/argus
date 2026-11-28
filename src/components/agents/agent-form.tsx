@@ -11,6 +11,7 @@ import { agentApi, type Agent, type AgentsIndex, type AgentToolId } from "./shar
 type ScheduleType = "manual" | "preset" | "cron";
 
 interface FormState {
+  modelConnectionId: string;
   name: string;
   description: string;
   instructions: string;
@@ -26,6 +27,7 @@ interface FormState {
 }
 
 const EMPTY: FormState = {
+  modelConnectionId: "",
   name: "",
   description: "",
   instructions: "",
@@ -64,6 +66,7 @@ export function AgentForm({ agentId }: { agentId?: string }) {
     if (agentId) {
       void agentApi<{ agent: Agent }>(`/api/agents/${agentId}`).then(({ agent: a }) => {
         setV({
+          modelConnectionId: a.modelConnectionId ?? "",
           name: a.name,
           description: a.description,
           instructions: a.instructions,
@@ -89,6 +92,7 @@ export function AgentForm({ agentId }: { agentId?: string }) {
     setSaving(true);
     setErrors({});
     const body = {
+      modelConnectionId: v.modelConnectionId || null,
       name: v.name,
       description: v.description,
       instructions: v.instructions,
@@ -164,6 +168,19 @@ export function AgentForm({ agentId }: { agentId?: string }) {
           <span className="text-[11px] text-fg-muted">Everything is read-only</span>
         </CardHeader>
         <CardContent className="space-y-4">
+          <div>
+            <Label htmlFor="agent-model-connection">Model connection</Label>
+            <Select id="agent-model-connection" value={v.modelConnectionId} onChange={(e) => set("modelConnectionId", e.target.value)}>
+              <option value="">Use default{meta.modelConnections.find((c) => c.id === meta.defaultConnectionId)?.name ? ` · ${meta.modelConnections.find((c) => c.id === meta.defaultConnectionId)!.name}` : ""}</option>
+              {v.modelConnectionId && !meta.modelConnections.some((c) => c.id === v.modelConnectionId) && <option value={v.modelConnectionId}>Missing connection</option>}
+              {meta.modelConnections.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.model}{c.status !== "verified" ? " (not verified)" : ""}</option>)}
+            </Select>
+            <p className="mt-1 text-xs text-fg-muted">Tenant data for this investigation goes to {(() => {
+              const connection = meta.modelConnections.find((c) => c.id === (v.modelConnectionId || meta.defaultConnectionId));
+              return connection?.baseUrl ?? connection?.provider ?? "the selected model endpoint";
+            })()}. There is no fallback to a different connection.</p>
+            {err("modelConnectionId")}
+          </div>
           <div className="space-y-2">
             {(Object.keys(meta.tools) as AgentToolId[]).map((t) => (
               <label key={t} className="flex cursor-pointer items-start gap-2.5">
