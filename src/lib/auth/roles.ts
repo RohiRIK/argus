@@ -51,6 +51,8 @@ const RULES: readonly Rule[] = [
 
   // Secrets, users, tenant connection and tenant writes: admin only, whatever the method.
   { test: /^\/api\/users(\/|$)/, role: "admin" },
+  // API tokens act with their own role; only admins create, list or revoke them.
+  { test: /^\/api\/api-tokens(\/|$)/, role: "admin" },
   { test: /^\/api\/vault(\/|$)/, role: "admin" },
   { test: /^\/api\/backup$/, role: "admin" },
   // Database snapshots hold every record (and the encrypted vault); remote storage keys.

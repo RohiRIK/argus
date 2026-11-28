@@ -5,7 +5,7 @@ import { vaultService } from "@/services/vault/vault";
 import { ensureBackgroundStarted } from "@/services/worker";
 import { queueStatus } from "@/services/run-queue";
 import { ok, fail } from "@/lib/api";
-import { isAuthenticated } from "@/lib/auth/access";
+import { isAuthenticatedRequest } from "@/services/auth/api-tokens";
 import { announceSetupCode } from "@/services/auth/accounts";
 import pkg from "../../../../package.json";
 
@@ -29,7 +29,7 @@ export async function GET(req: Request) {
       .journal_mode;
     const dbConnected = (raw.query("SELECT 1 AS ok;").get() as { ok: number }).ok === 1;
     const status = dbConnected ? "healthy" : "degraded";
-    if (!(await isAuthenticated(req))) {
+    if (!(await isAuthenticatedRequest(req))) {
       return ok({ status, timestamp: new Date().toISOString() });
     }
     const m365 = integrationsDao.findByProvider("microsoft365");

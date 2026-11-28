@@ -1,6 +1,6 @@
 import { usersDao } from "@/db/dao/users";
 import type { User } from "@/db/schema";
-import { API_KEY_USER, ROLE_HEADER } from "@/lib/auth/access";
+import { API_KEY_USER, API_TOKEN_USER, ROLE_HEADER } from "@/lib/auth/access";
 import { ROLE_LABEL, hasRole, type Role } from "@/lib/auth/roles";
 import { ForbiddenError } from "@/lib/errors";
 
@@ -21,6 +21,8 @@ export interface Identity {
  * `issuedAt` is null for the access key and auth-off mode, which have no session.
  */
 export function resolveIdentity(name: string, issuedAt: number | null = null): Identity | null {
+  // An API token is resolved by `resolveApiToken` (src/services/auth/api-tokens.ts), never by name.
+  if (name === API_TOKEN_USER) return null;
   if (name === API_KEY_USER || name === "anonymous") return { username: name, role: "admin", mustChangePassword: false };
   const user = usersDao.findByUsername(name);
   if (!user || user.disabledAt) return null;

@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { fail } from "@/lib/api";
 import { UnauthorizedError } from "@/lib/errors";
 import { parseBody } from "@/lib/validation";
-import { API_KEY_USER, USER_HEADER } from "@/lib/auth/access";
+import { USER_HEADER, isMachineIdentity } from "@/lib/auth/access";
 import { renewSessionCookie } from "@/lib/auth/session-cookie";
 import { changePassword } from "@/services/auth/accounts";
 import { auditDao } from "@/db/dao/audit";
@@ -23,7 +23,7 @@ const schema = z.object({
 export async function POST(req: Request) {
   try {
     const username = req.headers.get(USER_HEADER);
-    if (!username || username === API_KEY_USER || username === "anonymous") {
+    if (!username || isMachineIdentity(username)) {
       throw new UnauthorizedError("Sign in with a user account to change its password");
     }
     const { currentPassword, newPassword } = await parseBody(req, schema);

@@ -43,6 +43,9 @@ const envSchema = z.object({
   // access key derived from ARGUS_MASTER_KEY; "off" is only for a host nobody
   // else can reach (local dev, isolated CI).
   ARGUS_AUTH_MODE: z.enum(["access-key", "off"]).default("access-key"),
+  // The machine access key derived from ARGUS_MASTER_KEY (`bun run auth:access-key`).
+  // "off" disables it once scripts use revocable API tokens (Settings → API).
+  ARGUS_ACCESS_KEY_MODE: z.enum(["on", "off"]).default("on"),
   // Container HTTPS front (scripts/container-start.ts). "on" serves HTTPS on PORT
   // with a self-signed or provided certificate; "off" serves plain HTTP.
   ARGUS_TLS: z.enum(["on", "off"]).default("on"),

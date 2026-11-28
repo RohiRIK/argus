@@ -245,6 +245,32 @@ export const mailboxActionSchema = z.discriminatedUnion("action", [
   }),
 ]);
 
+/** Body of POST /api/automations/:id/run (both fields optional; Enforce needs admin). */
+export const automationRunSchema = z.object({
+  mode: z.enum(["audit", "enforce"]).optional().describe("Override the policy's mode for this one run"),
+  confirmEnforce: z.boolean().optional().describe("Required to run Enforce on a policy that is still in Audit"),
+});
+
+/** Largest page of GET /api/runs. */
+export const RUN_PAGE_MAX = 200;
+
+/** Query of GET /api/runs. */
+export const runsQuerySchema = z.object({
+  source: z.enum(["all", "report", "automation"]).default("all"),
+  outcome: z.enum(["all", "ok", "attention", "failed"]).default("all"),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  limit: z.coerce.number().int().min(1).max(RUN_PAGE_MAX).default(50),
+  cursor: z.string().min(1).optional(),
+});
+
+/** Body of POST /api/api-tokens. */
+export const apiTokenCreateSchema = z.object({
+  name: z.string().trim().min(1, "Give the token a name").max(80),
+  role: z.enum(["admin", "operator", "viewer"]).default("viewer"),
+  expiresInDays: z.number().int().min(1).max(365).nullable().default(90).describe("Days until it expires; null = never"),
+});
+
 /** Parse a request JSON body against a schema, throwing ValidationError on failure. */
 export async function parseBody<T>(req: Request, schema: z.ZodType<T>): Promise<T> {
   let raw: unknown;
