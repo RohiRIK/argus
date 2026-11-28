@@ -369,6 +369,29 @@ always `Secure` in the container. HSTS is sent only with a provided (CA-signed) 
 
 **Not yet:** a list of a user's active sessions (revocation ends all of them at once).
 
+### API tokens and the external API (`/api/v1`)
+
+Outside callers use **API tokens** created by an admin in **Settings → API**, not the
+machine key. A token looks like `argus_pat_<43 chars>` (256 random bits) and is sent as
+`Authorization: Bearer argus_pat_…`.
+
+- **Stored hashed:** only the SHA-256 of the token is kept (`api_tokens.token_hash`), plus a
+  visible prefix (`argus_pat_Ab12Cd34`) to recognise it. The token is shown once, at creation.
+- **Own role:** Viewer, Operator or Admin, checked by the same role table as users
+  (`src/lib/auth/roles.ts`). Body-dependent rules (Enforce) still apply.
+- **Expiry and revocation:** 30/90/180/365 days or no expiry; revoking takes effect on the
+  next request. Creating and revoking are recorded in the audit log (`api_token_create`,
+  `api_token_revoke`). Requests are attributed to `token:<prefix>`.
+- **v1 only:** tokens work only on `/api/v1/…`. The proxy forwards `/api/v1/<path>` to the
+  existing handler at `/api/<path>` only for operations listed in
+  `src/lib/openapi/operations.ts`; anything else under `/api/v1` is `404`/`405`. Tokens can't
+  reach users, tokens, vault or other UI-only endpoints, and can't create more tokens.
+- **Spec:** `GET /api/v1/openapi.json` (any signed-in role) or `bun run openapi` prints the
+  OpenAPI 3.1 document, generated from the same Zod schemas the routes validate with.
+
+The machine key stays on for CI and smoke checks. Set `ARGUS_ACCESS_KEY_MODE=off` to turn it
+off once every script uses a token.
+
 ---
 
 **References:**

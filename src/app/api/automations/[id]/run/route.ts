@@ -1,5 +1,5 @@
 import { requireRole } from "@/services/auth/identity";
-import { z } from "zod";
+import { automationRunSchema } from "@/lib/validation";
 import {
   automationActionsDao,
   automationLogsDao,
@@ -14,10 +14,7 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-const runBodySchema = z.object({
-  mode: z.enum(["audit", "enforce"]).optional(),
-  confirmEnforce: z.boolean().optional(),
-});
+const runBodySchema = automationRunSchema;
 
 /** POST /api/automations/:id/run — trigger an immediate Audit (Dry-Run) or Enforce execution. */
 export async function POST(req: Request, { params }: Ctx) {

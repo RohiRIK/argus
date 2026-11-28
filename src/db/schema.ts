@@ -327,6 +327,31 @@ export const users = sqliteTable("users", {
 export type User = typeof users.$inferSelect;
 export type UserRole = User["role"];
 
+/**
+ * API tokens for outside callers (`Authorization: Bearer argus_pat_…`). Only a
+ * SHA-256 hash of the token is stored; the token itself is shown once, at creation.
+ * Each token has its own role, an optional expiry, and can be revoked at any time.
+ */
+export const apiTokens = sqliteTable("api_tokens", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  // First characters of the token (e.g. "argus_pat_Ab12Cd34"), safe to show for identification.
+  prefix: text("prefix").notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  role: text("role", { enum: ["admin", "operator", "viewer"] }).notNull().default("viewer"),
+  createdBy: text("created_by"),
+  createdAt: text("created_at").notNull().default(nowIso),
+  // Null = never expires.
+  expiresAt: text("expires_at"),
+  lastUsedAt: text("last_used_at"),
+  revokedAt: text("revoked_at"),
+  revokedBy: text("revoked_by"),
+}, (t) => ({
+  created: index("idx_api_tokens_created").on(t.createdAt),
+}));
+
+export type ApiToken = typeof apiTokens.$inferSelect;
+
 export const audit = sqliteTable("audit", {
   id: text("id").primaryKey(),
   action: text("action").notNull(), // e.g. "permission_grant"

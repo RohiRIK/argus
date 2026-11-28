@@ -1,7 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ROLE_HEADER, SESSION_COOKIE, USER_HEADER, authenticateRequest, isPublicPath } from "@/lib/auth/access";
 import { ROLE_LABEL, hasRole, requiredRole } from "@/lib/auth/roles";
-import { resolveIdentity } from "@/services/auth/identity";
+import { resolveApiToken } from "@/services/auth/api-tokens";
+import { resolveIdentity, type Identity } from "@/services/auth/identity";
+import { API_V1_PREFIX, OPENAPI_PATH, findApiOperation, hasApiPath } from "@/lib/openapi/operations";
 
 /**
  * Operator access gate (plan H1) + role check. Every page and API route requires a
@@ -11,6 +13,11 @@ import { resolveIdentity } from "@/services/auth/identity";
  * so role changes, disabled accounts and revoked sessions apply at once. The identity and role are
  * passed on as `x-argus-user` / `x-argus-role`.
  * Disable only with ARGUS_AUTH_MODE=off on a host nobody else can reach.
+ *
+ * External API: `/api/v1/<path>` is forwarded to `/api/<path>` only for operations
+ * listed in `src/lib/openapi/operations.ts` (anything else there is a 404/405).
+ * API tokens (`Bearer argus_pat_…`, stored in the DB with their own role) work only
+ * on `/api/v1`; the UI's unversioned `/api/…` keeps sessions and the access key.
  */
 /** Where a user with a one-time password must go, and the only paths they can use. */
 const CHANGE_PASSWORD_PAGE = "/change-password";
@@ -24,9 +31,37 @@ export async function proxy(req: NextRequest) {
   headers.delete(ROLE_HEADER);
   if (isPublicPath(pathname)) return NextResponse.next({ request: { headers } });
 
+  // External API: map /api/v1/<path> to the existing handler at /api/<path>.
+  const isV1 = pathname === API_V1_PREFIX || pathname.startsWith(`${API_V1_PREFIX}/`);
+  let target = pathname;
+  if (isV1 && pathname !== OPENAPI_PATH) {
+    const sub = pathname.slice(API_V1_PREFIX.length) || "/";
+    if (!findApiOperation(req.method, sub)) {
+      const allowed = hasApiPath(sub);
+      return apiError(
+        allowed ? 405 : 404,
+        allowed ? "MethodNotAllowed" : "NotFoundError",
+        allowed ? `${req.method} is not part of the API for this path` : "No such API endpoint",
+      );
+    }
+    target = `/api${sub}`;
+  }
+
   const auth = await authenticateRequest(req);
   const name = auth?.name ?? null;
-  const identity = auth ? resolveIdentity(auth.name, auth.issuedAt) : null;
+  let identity: Identity | null = null;
+  if (auth?.apiToken) {
+    if (!isV1) {
+      if (pathname.startsWith("/api/")) {
+        return apiError(403, "ForbiddenError", `API tokens only work on ${API_V1_PREFIX}/… endpoints`);
+      }
+    } else {
+      identity = await resolveApiToken(auth.apiToken);
+      if (!identity) return apiError(401, "UnauthorizedError", "This API token is invalid, expired or revoked");
+    }
+  } else if (auth) {
+    identity = resolveIdentity(auth.name, auth.issuedAt);
+  }
   if (identity) {
     // One-time password: only the "set your password" page and its API until they choose one.
     if (identity.mustChangePassword && !PASSWORD_CHANGE_PATHS.has(pathname)) {
@@ -44,7 +79,7 @@ export async function proxy(req: NextRequest) {
       to.search = `?next=${encodeURIComponent(pathname + search)}`;
       return NextResponse.redirect(to);
     }
-    const needed = requiredRole(req.method, pathname);
+    const needed = requiredRole(req.method, target);
     if (!hasRole(identity.role, needed)) {
       return NextResponse.json(
         {
@@ -59,15 +94,15 @@ export async function proxy(req: NextRequest) {
     }
     headers.set(USER_HEADER, identity.username);
     headers.set(ROLE_HEADER, identity.role);
+    if (target !== pathname) {
+      const url = req.nextUrl.clone();
+      url.pathname = target;
+      return NextResponse.rewrite(url, { request: { headers } });
+    }
     return NextResponse.next({ request: { headers } });
   }
 
-  if (pathname.startsWith("/api/")) {
-    return NextResponse.json(
-      { success: false, error: { code: "UnauthorizedError", message: "Sign in to Argus" } },
-      { status: 401 },
-    );
-  }
+  if (pathname.startsWith("/api/")) return apiError(401, "UnauthorizedError", "Sign in to Argus");
 
   const login = req.nextUrl.clone();
   login.pathname = "/login";
@@ -76,6 +111,10 @@ export async function proxy(req: NextRequest) {
   // A valid cookie for a removed/disabled account or a revoked session: drop it so the login page is clean.
   if (name) res.cookies.set(SESSION_COOKIE, "", { path: "/", maxAge: 0 });
   return res;
+}
+
+function apiError(status: number, code: string, message: string) {
+  return NextResponse.json({ success: false, error: { code, message } }, { status });
 }
 
 export const config = {

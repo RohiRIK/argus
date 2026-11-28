@@ -1,7 +1,9 @@
 import { getRawDb } from "../client";
 import type { LogCursor } from "./executions";
 
-export const RUN_PAGE_MAX = 200;
+import { RUN_PAGE_MAX } from "@/lib/validation";
+
+export { RUN_PAGE_MAX };
 
 /**
  * One run in the unified activity list: a report execution or an automation run.

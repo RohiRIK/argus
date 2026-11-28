@@ -19,12 +19,23 @@ export const SESSION_COOKIE = "argus_session";
 /** Sessions last 12 hours; the operator signs in again after that. */
 export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 export const ACCESS_KEY_PREFIX = "argus_";
+/** Prefix of API tokens stored in the database (see `src/services/auth/api-tokens.ts`). */
+export const API_TOKEN_PREFIX = "argus_pat_";
 
 const ACCESS_LABEL = "argus:access-key:v1";
 const SESSION_LABEL = "argus:session:v1";
 const TOKEN_VERSION = "v2";
 /** Identity reported for requests authenticated with the machine access key. */
 export const API_KEY_USER = "api-key";
+/** Placeholder name for a not-yet-verified API token (the proxy resolves the real identity). */
+export const API_TOKEN_USER = "api-token";
+/** Identities of API tokens look like `token:argus_pat_Ab12Cd34` (the token's visible prefix). */
+export const API_TOKEN_IDENTITY_PREFIX = "token:";
+
+/** True for identities that are not a user account (access key, API token, auth off). */
+export function isMachineIdentity(name: string | null | undefined): boolean {
+  return !name || name === API_KEY_USER || name === "anonymous" || name.startsWith(API_TOKEN_IDENTITY_PREFIX);
+}
 
 export type AuthMode = "access-key" | "off";
 
@@ -148,6 +159,20 @@ export async function verifySessionToken(
   return (await readSessionToken(masterKeyHex, token, now)) !== null;
 }
 
+/**
+ * The derived machine access key can be turned off with ARGUS_ACCESS_KEY_MODE=off once
+ * every script uses a revocable API token. It stays on by default (CI and smoke checks).
+ */
+export function accessKeyEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return env.ARGUS_ACCESS_KEY_MODE !== "off";
+}
+
+/** SHA-256 hex of an API token. Tokens are 256-bit random, so a fast hash is enough. */
+export async function hashApiToken(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", enc.encode(token.trim()));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /** Read the gate mode from the environment. Anything but an explicit "off" means on. */
 export function authMode(env: Record<string, string | undefined> = process.env): AuthMode {
   return env.ARGUS_AUTH_MODE === "off" ? "off" : "access-key";
@@ -168,6 +193,11 @@ export interface RequestAuth {
   name: string;
   /** Session issue time in ms; null for the access key and auth-off mode. */
   issuedAt: number | null;
+  /**
+   * Set for `Authorization: Bearer argus_pat_…`: the raw API token, still to be checked
+   * against the database by the proxy (this module has no DB access).
+   */
+  apiToken?: string;
 }
 
 /**
@@ -185,18 +215,23 @@ export async function authenticateRequest(
 
   const authz = req.headers.get("authorization");
   if (authz?.toLowerCase().startsWith("bearer ")) {
-    return (await verifyAccessKey(master, authz.slice(7))) ? { name: API_KEY_USER, issuedAt: null } : null;
+    const bearer = authz.slice(7).trim();
+    if (bearer.startsWith(API_TOKEN_PREFIX)) return { name: API_TOKEN_USER, issuedAt: null, apiToken: bearer };
+    if (!accessKeyEnabled(env)) return null;
+    return (await verifyAccessKey(master, bearer)) ? { name: API_KEY_USER, issuedAt: null } : null;
   }
   const session = await readSession(master, readCookie(req.headers.get("cookie"), SESSION_COOKIE));
   return session ? { name: session.username, issuedAt: session.issuedAt } : null;
 }
 
-/** The authenticated name only (see `authenticateRequest`). */
+/** The authenticated name only (see `authenticateRequest`); null for an unverified API token. */
 export async function authenticate(
   req: Request,
   env: Record<string, string | undefined> = process.env,
 ): Promise<string | null> {
-  return (await authenticateRequest(req, env))?.name ?? null;
+  const auth = await authenticateRequest(req, env);
+  // An API token is only valid once the database confirms it (proxy / services), never here.
+  return auth && !auth.apiToken ? auth.name : null;
 }
 
 export async function isAuthenticated(

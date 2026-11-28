@@ -1,4 +1,3 @@
-import { z } from "zod";
 import {
   activityRunsDao,
   RUN_PAGE_MAX,
@@ -7,18 +6,12 @@ import {
 import { ok, fail } from "@/lib/api";
 import { decodeCursor, encodeCursor } from "@/lib/cursor";
 import { ValidationError } from "@/lib/errors";
+import { runsQuerySchema } from "@/lib/validation";
 import { executionHref, automationRunHref } from "@/lib/work-items";
 
 export const dynamic = "force-dynamic";
 
-const Query = z.object({
-  source: z.enum(["all", "report", "automation"]).default("all"),
-  outcome: z.enum(["all", "ok", "attention", "failed"]).default("all"),
-  from: z.string().datetime().optional(),
-  to: z.string().datetime().optional(),
-  limit: z.coerce.number().int().min(1).max(RUN_PAGE_MAX).default(50),
-  cursor: z.string().min(1).optional(),
-});
+const Query = runsQuerySchema;
 
 /**
  * GET /api/runs?source=&outcome=&from=&to=&limit=&cursor= — report executions and
