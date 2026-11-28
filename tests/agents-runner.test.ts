@@ -76,6 +76,7 @@ describe("agent runner", () => {
   });
 
   test("calls tools, logs every step and stores structured findings", async () => {
+    aiConfigService.acceptNotice("alice");
     aiConfigService.saveProvider({ provider: "ollama", model: "llama" }, "alice");
     aiConfigService.setEnabled(true, true, "alice");
     const a = makeAgent(["graph_get"]);

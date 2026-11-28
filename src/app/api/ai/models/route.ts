@@ -19,6 +19,7 @@ const schema = z.object({
  */
 export async function POST(req: Request) {
   try {
+    aiConfigService.assertNoticeAccepted();
     const body = await parseBody(req, schema);
     const apiKey = body.apiKey || aiConfigService.apiKey(body.provider);
     const models = await listModels({ provider: body.provider, apiKey, baseUrl: body.baseUrl ?? undefined });

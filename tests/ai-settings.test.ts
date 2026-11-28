@@ -10,6 +10,9 @@ process.env.ARGUS_MASTER_KEY = "1".repeat(64);
 const aiRoute = await import("../src/app/api/ai/route");
 const enableRoute = await import("../src/app/api/ai/enable/route");
 const keyRoute = await import("../src/app/api/ai/key/route");
+const noticeRoute = await import("../src/app/api/ai/notice/route");
+const modelsRoute = await import("../src/app/api/ai/models/route");
+const { AI_PROVIDER_IDS, AI_PROVIDERS } = await import("../src/services/ai/providers");
 const { listModels } = await import("../src/services/ai/models");
 const { testModel, languageModel } = await import("../src/services/ai/model");
 const { aiConfigService } = await import("../src/services/ai/config");
@@ -52,6 +55,21 @@ describe("AI provider settings API", () => {
     expect(b.data.providers.length).toBeGreaterThan(5);
   });
 
+  test("provider setup stays locked until the notice is accepted", async () => {
+    const save = await aiRoute.PUT(req("PUT", { provider: "anthropic", model: "claude-x", apiKey: "sk-ant-early" }));
+    expect(save.status).toBe(400);
+    expect(vaultService.has("ai_key_anthropic")).toBe(false);
+    const models = await modelsRoute.POST(req("POST", { provider: "anthropic", apiKey: "sk-ant-early" }));
+    expect(models.status).toBe(400);
+    expect((await (await aiRoute.GET()).json()).data.noticeCurrent).toBe(false);
+
+    const accepted = await (await noticeRoute.POST(req("POST"))).json();
+    expect(accepted.data.noticeCurrent).toBe(true);
+    expect(accepted.data.notice.acceptedBy).toBe("alice");
+    expect(accepted.data.enabled).toBe(false);
+    expect(auditDao.listForProvider("ai").some((a) => a.action === "ai.notice_accepted")).toBe(true);
+  });
+
   test("a key is required for hosted providers", async () => {
     const res = await aiRoute.PUT(req("PUT", { provider: "anthropic", model: "claude-x" }));
     expect(res.status).toBe(400);
@@ -85,11 +103,8 @@ describe("AI provider settings API", () => {
     expect(res.status).toBe(400);
   });
 
-  test("turning on requires accepting the notice, and is audited", async () => {
-    const denied = await enableRoute.POST(req("POST", { enabled: true }));
-    expect(denied.status).toBe(400);
-
-    const on = await (await enableRoute.POST(req("POST", { enabled: true, acceptNotice: true }))).json();
+  test("turning on and off is audited", async () => {
+    const on = await (await enableRoute.POST(req("POST", { enabled: true }))).json();
     expect(on.data.enabled).toBe(true);
     expect(on.data.noticeCurrent).toBe(true);
     expect(on.data.notice.acceptedBy).toBe("alice");
@@ -113,7 +128,7 @@ describe("AI provider settings API", () => {
 
   test("writes are admin-only, reads are open to viewers", () => {
     expect(requiredRole("GET", "/api/ai")).toBe("viewer");
-    for (const p of ["/api/ai", "/api/ai/models", "/api/ai/test", "/api/ai/enable", "/api/ai/key"]) {
+    for (const p of ["/api/ai", "/api/ai/models", "/api/ai/test", "/api/ai/enable", "/api/ai/key", "/api/ai/notice"]) {
       expect(requiredRole("POST", p)).toBe("admin");
       expect(requiredRole("PUT", p)).toBe("admin");
       expect(requiredRole("DELETE", p)).toBe("admin");
@@ -190,6 +205,34 @@ describe("listModels", () => {
     expect(f.calls[0].headers.authorization).toBeUndefined();
   });
 
+  test("hosted gateways (NVIDIA, Kilo, …) list from their fixed endpoint and drop non-chat models", async () => {
+    const f = fakeFetch({
+      "https://integrate.api.nvidia.com/v1/models": {
+        body: { data: [{ id: "nvidia/llama-3.3-nemotron" }, { id: "nvidia/nv-embedqa-e5-v5" }, { id: "meta/llama-guard-4" }] },
+      },
+    });
+    const list = await listModels({ provider: "nvidia", apiKey: "nvapi-k" }, f.impl);
+    expect(list.map((m) => m.id)).toEqual(["nvidia/llama-3.3-nemotron"]);
+    expect(f.calls[0].headers.authorization).toBe("Bearer nvapi-k");
+
+    const k = fakeFetch({ "https://api.kilo.ai/api/gateway/models": { body: { data: [{ id: "anthropic/claude-sonnet-4", name: "Claude Sonnet 4" }] } } });
+    expect(await listModels({ provider: "kilo", apiKey: "k" }, k.impl)).toEqual([{ id: "anthropic/claude-sonnet-4", label: "Claude Sonnet 4" }]);
+  });
+
+  test("a bare-array model list (Together) is understood", async () => {
+    const f = fakeFetch({ "https://api.together.xyz/v1/models": { body: [{ id: "meta-llama/Llama-3.3-70B", display_name: "Llama 3.3 70B" }] } });
+    expect(await listModels({ provider: "together", apiKey: "k" }, f.impl)).toEqual([{ id: "meta-llama/Llama-3.3-70B", label: "Llama 3.3 70B" }]);
+  });
+
+  test("every hosted gateway has a key link and an https endpoint", () => {
+    for (const p of AI_PROVIDERS.filter((x) => x.endpoint)) {
+      expect(p.endpoint!.startsWith("https://")).toBe(true);
+      expect(p.endpoint!.endsWith("/")).toBe(false);
+      expect(p.keyUrl).toBeTruthy();
+      expect(p.apiKey).toBe("required");
+    }
+  });
+
   test("a rejected key becomes a clear AiProviderError", async () => {
     const f = fakeFetch({ "https://api.openai.com/": { status: 401, body: {} } });
     await expect(listModels({ provider: "openai", apiKey: "bad" }, f.impl)).rejects.toThrow("rejected the API key");
@@ -211,7 +254,7 @@ describe("listModels", () => {
 
 describe("model adapters", () => {
   test("every provider builds an AI SDK model", () => {
-    for (const provider of ["anthropic", "openai", "google", "azure", "openrouter", "ollama", "openai-compatible"] as const) {
+    for (const provider of AI_PROVIDER_IDS) {
       const m = languageModel({ provider, model: "m", baseUrl: "https://x.example.com/v1", apiKey: "k" });
       expect(typeof m === "object" && m !== null).toBe(true);
     }

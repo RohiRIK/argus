@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { IconAlert, IconEye, IconEyeOff, IconRefresh, IconSpark } from "@/components/icons";
+import { IconAlert, IconEye, IconEyeOff, IconLock, IconRefresh, IconSpark } from "@/components/icons";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, Skeleton } from "@/components/ui/primitives";
 import { useCurrentUser } from "@/lib/use-current-user";
 import { cn } from "@/lib/utils";
@@ -45,7 +45,19 @@ function fmtDate(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 
-function Notice({ compact }: { compact: boolean }) {
+function Notice({
+  compact,
+  accepted,
+  canAccept,
+  onAccept,
+}: {
+  compact: boolean;
+  accepted: AiView["notice"] | null;
+  canAccept: boolean;
+  onAccept: () => Promise<void>;
+}) {
+  const [checked, setChecked] = useState(false);
+  const [busy, setBusy] = useState(false);
   return (
     <div
       className="flex items-start gap-3 rounded-lg border border-warning/30 border-l-2 border-l-warning bg-warning/5 p-4"
@@ -75,6 +87,37 @@ function Notice({ compact }: { compact: boolean }) {
             </li>
           </ul>
         )}
+        {accepted ? (
+          <p className="pt-1 text-[11px] text-fg-muted/80" data-testid="ai-notice-accepted">
+            Accepted by {accepted.acceptedBy} on {fmtDate(accepted.acceptedAt)}.
+          </p>
+        ) : canAccept ? (
+          <div className="flex flex-wrap items-center gap-3 border-t border-warning/20 pt-3">
+            <label className="flex cursor-pointer items-start gap-2.5">
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={(e) => setChecked(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-accent"
+                data-testid="ai-accept"
+              />
+              <span className="text-sm text-fg">I read this notice and accept responsibility for using this experimental feature.</span>
+            </label>
+            <Button
+              size="sm"
+              disabled={!checked || busy}
+              onClick={() => {
+                setBusy(true);
+                void onAccept().finally(() => setBusy(false));
+              }}
+              data-testid="ai-accept-submit"
+            >
+              {busy ? "Saving…" : "Accept and continue"}
+            </Button>
+          </div>
+        ) : (
+          <p className="pt-1 text-[11px] text-fg-muted/80">An admin must accept this notice before AI can be set up.</p>
+        )}
       </div>
     </div>
   );
@@ -103,7 +146,6 @@ export default function AiSettingsPage() {
   const [testing, setTesting] = useState(false);
   const [testMsg, setTestMsg] = useState<Msg>(null);
 
-  const [accept, setAccept] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [toggleMsg, setToggleMsg] = useState<Msg>(null);
 
@@ -137,7 +179,9 @@ export default function AiSettingsPage() {
     (info?.baseUrl ? (view.baseUrl ?? "") !== baseUrl.trim().replace(/\/+$/u, "") : false) ||
     apiKey.trim() !== "";
 
+  const unlocked = Boolean(view?.noticeCurrent);
   const canList =
+    unlocked &&
     Boolean(info) &&
     info?.modelSource === "list" &&
     (apiKey.trim() !== "" || keyStored || info?.apiKey === "optional") &&
@@ -256,6 +300,12 @@ export default function AiSettingsPage() {
     if (b.success) applyView(b.data as AiView, false);
   }
 
+  async function acceptNotice() {
+    const res = await fetch("/api/ai/notice", { method: "POST" });
+    const b = await res.json();
+    if (b.success) applyView(b.data as AiView, false);
+  }
+
   async function setEnabled(enabled: boolean) {
     setToggling(true);
     setToggleMsg(null);
@@ -263,12 +313,11 @@ export default function AiSettingsPage() {
       const res = await fetch("/api/ai/enable", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ enabled, acceptNotice: accept }),
+        body: JSON.stringify({ enabled }),
       });
       const b = await res.json();
       if (b.success) {
         applyView(b.data as AiView, false);
-        setAccept(false);
       } else {
         setToggleMsg({ ok: false, text: b.error?.message ?? "Failed" });
       }
@@ -296,7 +345,12 @@ export default function AiSettingsPage() {
 
   return (
     <div className="space-y-6" data-testid="ai-panel">
-      <Notice compact={view.enabled} />
+      <Notice
+        compact={view.enabled}
+        accepted={view.noticeCurrent ? view.notice : null}
+        canAccept={isAdmin}
+        onAccept={acceptNotice}
+      />
 
       {!isAdmin && me && (
         <p className="text-xs text-fg-muted" data-testid="ai-readonly">
@@ -323,8 +377,22 @@ export default function AiSettingsPage() {
             </span>
           )}
         </CardHeader>
-        <CardContent>
-          <fieldset disabled={!isAdmin} className="space-y-5">
+        <CardContent className="relative">
+          {!unlocked && (
+            <p
+              className="mb-4 flex items-center gap-2 rounded-lg border border-border/60 bg-surface-2/60 px-3 py-2 text-xs text-fg-muted"
+              data-testid="ai-locked"
+            >
+              <IconLock className="h-3.5 w-3.5 shrink-0" />
+              Accept the notice above to choose a provider and enter an API key.
+            </p>
+          )}
+          <fieldset
+            disabled={!isAdmin || !unlocked}
+            aria-disabled={!unlocked}
+            className={cn("space-y-5", !unlocked && "pointer-events-none select-none opacity-45")}
+            data-testid="ai-provider-form"
+          >
             <div>
               <Label>Provider</Label>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" data-testid="ai-providers">
@@ -529,28 +597,18 @@ export default function AiSettingsPage() {
               </p>
               {isAdmin && (
                 <>
-                  {!view.noticeCurrent && (
-                    <label className="flex cursor-pointer items-start gap-2.5">
-                      <input
-                        type="checkbox"
-                        checked={accept}
-                        onChange={(e) => setAccept(e.target.checked)}
-                        className="mt-0.5 h-4 w-4 accent-accent"
-                        data-testid="ai-accept"
-                      />
-                      <span className="text-sm text-fg">
-                        I read the notice above and accept responsibility for using this experimental feature.
-                      </span>
-                    </label>
-                  )}
                   <Button
                     onClick={() => void setEnabled(true)}
-                    disabled={toggling || !saved || (!view.noticeCurrent && !accept)}
+                    disabled={toggling || !saved || !unlocked}
                     data-testid="ai-enable"
                   >
                     Turn on AI investigations
                   </Button>
-                  {!saved && <p className="text-[11px] text-fg-muted/60">Save a provider and model first.</p>}
+                  {(!unlocked || !saved) && (
+                    <p className="text-[11px] text-fg-muted/60">
+                      {!unlocked ? "Accept the notice at the top first." : "Save a provider and model first."}
+                    </p>
+                  )}
                 </>
               )}
             </>
