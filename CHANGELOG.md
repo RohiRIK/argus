@@ -7,6 +7,25 @@ All notable changes to Argus are documented here. Format follows
 ## [Unreleased]
 
 ### Added
+- **AI investigations (experimental)** — scheduled or on-demand AI agents that look into
+  your tenant and report findings. Agents use read-only tools (the existing reports, Graph
+  `GET` requests through their own read-only Entra app, and automation suggestions), submit
+  structured findings with a tool trace, and email them with the same sender, recipient
+  groups and maintenance windows as reports. Six built-in investigations appear in the
+  Catalog under "AI investigations". Anything an agent suggests is only a proposal: an admin
+  approves it into an Audit-mode automation policy on `/agents/proposals`. New pages
+  `/agents`, new `agents`, `agent_runs` and `agent_proposals` tables (migration `0024`).
+- **AI model connections and providers** — Settings → AI keeps saved model connections
+  (one default, plus an optional per-investigation override with no fallback) and verifies
+  tool calling before saving. Providers: Anthropic, OpenAI, Gemini, Azure OpenAI,
+  OpenRouter, Ollama, NVIDIA NIM, Kilo Gateway, Groq, Mistral, xAI, DeepSeek, Together AI,
+  Fireworks AI, Cerebras and any OpenAI-compatible endpoint, with live model lists. API keys
+  live in the vault. Settings → AI shows whether the default model and the separate AI Agents
+  Entra app are ready.
+- **AI setup is locked until the experimental notice is accepted** — accept it once
+  (`POST /api/ai/notice`); until then saving a provider, listing models and testing are
+  refused by the server, not just hidden in the UI. The notice links to the
+  [disclaimer](https://argus.rohi-lab.org/disclaimer#ai).
 - **Daily database backups** — Argus snapshots its whole SQLite database every day at
   03:17 (Argus timezone) with `VACUUM INTO`, and before applying migrations on an upgrade.
   A snapshot missed while the host was off is taken shortly after the next start.
@@ -27,6 +46,38 @@ All notable changes to Argus are documented here. Format follows
   least 365 days. Unfinished runs, the newest run of each job, automation runs that can
   still be rolled back and investigations with a pending proposal are always kept.
   Previously only baselines and row snapshots were pruned.
+- **Durable run queue and a separate worker** — report, automation and AI investigation
+  runs are now rows in a SQLite `run_queue` table, so a restart no longer loses queued
+  runs. A worker claims runs with a short renewable lease; a run whose worker died is queued
+  again (up to 3 attempts, 2 for investigations). "Run now" jumps ahead of scheduled work,
+  one cron fire is queued once, and a fire missed during a deploy is caught up at worker
+  start. `ARGUS_PROCESS_ROLE` is `all` (default, one process as before), `web` or `worker`;
+  `bun run worker` starts the worker, and `docker-compose.yml` now runs `argus` plus
+  `argus-worker` on the same volume. Investigations have their own concurrency cap
+  (`ARGUS_MAX_CONCURRENT_AGENTS`, default 1) next to `ARGUS_MAX_CONCURRENT_RUNS` (4).
+  `/api/health` (signed in) shows queue depth and live workers. Migration `0027`.
+- **API tokens, `/api/v1` and an OpenAPI spec** — Settings → API (admin) creates
+  revocable tokens (`argus_pat_…`) with a role and an optional expiry; the token is shown
+  once and only its hash is stored. Tokens work only on the new `/api/v1` (jobs,
+  executions, runs, logs, incidents, catalog, templates, automations, investigations — 29
+  operations), never on `/api` and never on users, tokens, the vault or settings.
+  `GET /api/v1/openapi.json` (or `bun run openapi`) returns an OpenAPI 3.1 document built
+  from the same Zod schemas the routes use. Token creation, revocation and use are audited.
+  `ARGUS_ACCESS_KEY_MODE=off` turns off the derived machine key. Migration `0027`.
+
+### Changed
+- **Container hardening** — `ARGUS_MASTER_KEY_FILE` reads the master key from a Docker or
+  Compose secret so it stays out of `docker inspect`. The image is a slim two-stage build
+  (about 900 MB instead of 1.5 GB unpacked), Compose runs it read-only with all capabilities
+  dropped and memory and PID limits, and Bun is pinned (`.bun-version`, image digest).
+  Next.js, React and related packages use exact versions. Dependabot proposes bumps to
+  `dev`. The image defaults `ARGUS_OLLAMA_URL` to `host.docker.internal` so a host Ollama
+  works from the container. See "Container hardening" in `INSTALL.md`.
+- **Stale Entra device hygiene is report-only** — it still lists stale devices but never
+  deletes them, because an Entra device delete can be permanent. Intune retire is
+  unchanged, Entra device findings no longer count against the Enforce action limit, and new
+  setups ask for `Device.Read.All`. Old runs are kept, but their unverified restore
+  payloads are no longer replayed.
 
 ### Security
 - **Setup code for the first admin account** — creating the first account on a fresh
@@ -41,9 +92,8 @@ All notable changes to Argus are documented here. Format follows
 - **Webhooks can't reach internal addresses** — loopback, private, link-local and cloud
   metadata addresses are refused when a webhook is saved and before each delivery, and
   redirects are not followed. Allow an internal receiver with `ARGUS_ALLOWED_PRIVATE_HOSTS`.
-  AI base URLs can't point at link-local addresses.
-
-### Security
+  AI base URLs, including saved model connections, can't point at link-local or metadata
+  addresses; LAN servers such as Ollama still work.
 - **Sign out sessions on password change** — changing your password ends your sessions on
   every other browser and device (this one stays signed in). Admin password resets,
   disabling a user and host-side `auth:reset-password` also end that user's sessions, and
@@ -52,6 +102,11 @@ All notable changes to Argus are documented here. Format follows
   (`POST /api/users/:id/sessions/revoke`, admin). A removed user's old cookie no longer
   works for a new account with the same username. Migration `0024` adds
   `users.sessions_revoked_at`.
+
+### Fixed
+- **Automation notification emails were never sent** — the engine treated the maintenance
+  window check's result object as "muted", so every automation notification was skipped. They
+  now send outside maintenance windows.
 
 ## [0.5.0] — 2026-11-27
 
