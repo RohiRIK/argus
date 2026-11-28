@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   IconDashboard,
   IconCatalog,
+  IconSpark,
   IconLogs,
   IconTemplate,
   IconSettings,
@@ -44,6 +45,8 @@ const NAV_MAIN: NavItem[] = [
   // Every report run, automation run, log line and platform event.
   { href: "/activity", label: "Activity", icon: IconLogs, also: ["/executions", "/automations/runs"] },
   // One catalog for read-only reports and tenant-changing automations.
+  // AI investigations: agents that read the tenant and report findings.
+  { href: "/agents", label: "Investigations", icon: IconSpark },
   { href: "/catalog", label: "Catalog", icon: IconCatalog },
   { href: "/templates", label: "Templates", icon: IconTemplate },
 ];

@@ -8,10 +8,16 @@ import { enqueueAutomationRun } from "@/services/automations/engine";
 import { isSnoozed } from "@/lib/snooze";
 import { executionsDao } from "@/db/dao/executions";
 import { auditDao } from "@/db/dao/audit";
-import type { AutomationPolicy, Job } from "@/db/schema";
+import { agentsDao, agentRunsDao } from "@/db/dao/agents";
+import type { Agent, AutomationPolicy, Job } from "@/db/schema";
 
 /** Resolve a job's effective cron expression, or null if invalid/missing. */
-export function resolveCron(job: Pick<Job, "scheduleType" | "schedulePreset" | "cronExpression"> | Pick<AutomationPolicy, "scheduleType" | "schedulePreset" | "cronExpression">): string | null {
+export function resolveCron(
+  job:
+    | Pick<Job, "scheduleType" | "schedulePreset" | "cronExpression">
+    | Pick<AutomationPolicy, "scheduleType" | "schedulePreset" | "cronExpression">
+    | Pick<Agent, "scheduleType" | "schedulePreset" | "cronExpression">,
+): string | null {
   if (job.scheduleType === "manual") return null;
   if (job.scheduleType === "preset") {
     return job.schedulePreset ? (SCHEDULE_PRESETS[job.schedulePreset] ?? null) : null;
@@ -131,7 +137,16 @@ export function reconcileInterruptedRuns(): number {
         detail: { policyId: r.policyId, runId: r.id, mode: r.mode, startedAt: r.startedAt },
       });
     }
-    return fixed.length + autoFixed.length;
+    const agentFixed = agentRunsDao.reconcileInterrupted(state.bootedAt);
+    for (const r of agentFixed) {
+      auditDao.record({
+        action: "agent.run_interrupted",
+        provider: "ai",
+        outcome: "error",
+        detail: { agentId: r.agentId, runId: r.id, startedAt: r.startedAt },
+      });
+    }
+    return fixed.length + autoFixed.length + agentFixed.length;
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error("[argus] could not reconcile interrupted runs:", err);
@@ -182,6 +197,50 @@ export function removeAutomationPolicy(id: string): void {
   }
 }
 
+function scheduleAgentTask(agent: Agent): boolean {
+  const expr = resolveCron(agent);
+  if (!expr) return false;
+  const id = agent.id;
+  const timezone = settingsDao.get().timezone || "UTC";
+  const task = cron.schedule(
+    expr,
+    () => {
+      const fresh = agentsDao.findById(id);
+      if (!fresh || fresh.status !== "active") {
+        removeAgent(id);
+        return;
+      }
+      // Loaded lazily: the AI SDK is only needed when an investigation actually runs.
+      void import("@/services/agents/schedule")
+        .then((m) => m.runScheduledAgent(id))
+        .catch((err) => {
+          // eslint-disable-next-line no-console
+          console.error(`[argus] scheduled investigation failed for ${id}:`, err);
+        });
+    },
+    { timezone },
+  );
+  state.tasks.set(`agent:${id}`, task);
+  return true;
+}
+
+/** Add or replace the scheduled task of an AI investigation (call after create/update). */
+export function addOrReplaceAgent(id: string): boolean {
+  removeAgent(id);
+  const agent = agentsDao.findById(id);
+  if (!agent || agent.status !== "active") return false;
+  return scheduleAgentTask(agent);
+}
+
+export function removeAgent(id: string): void {
+  const key = `agent:${id}`;
+  const task = state.tasks.get(key);
+  if (task) {
+    task.stop();
+    state.tasks.delete(key);
+  }
+}
+
 /** Start cron tasks for all active jobs and automation policies. Idempotent (safe under HMR). */
 export function startScheduler(): { scheduled: number; skipped: number } {
   if (state.started) return { scheduled: scheduledJobIds().length, skipped: 0 };
@@ -201,6 +260,9 @@ export function startScheduler(): { scheduled: number; skipped: number } {
   for (const policy of automationPoliciesDao.active()) {
     scheduleAutomationTask(policy);
   }
+  for (const agent of agentsDao.active()) {
+    scheduleAgentTask(agent);
+  }
   return { scheduled, skipped };
 }
 
@@ -211,6 +273,7 @@ export function rescheduleAll(): { scheduled: number } {
   let scheduled = 0;
   for (const job of jobsDao.active()) if (scheduleTask(job)) scheduled++;
   for (const policy of automationPoliciesDao.active()) scheduleAutomationTask(policy);
+  for (const agent of agentsDao.active()) scheduleAgentTask(agent);
   state.started = true;
   return { scheduled };
 }
@@ -228,7 +291,7 @@ export function isSchedulerStarted(): boolean {
 
 /** Ids of jobs with a live scheduled task (observability / tests). */
 export function scheduledJobIds(): string[] {
-  return [...state.tasks.keys()].filter((k) => !k.startsWith("auto:"));
+  return [...state.tasks.keys()].filter((k) => !k.startsWith("auto:") && !k.startsWith("agent:"));
 }
 
 /** Ids of automation policies with a live scheduled task. */
@@ -236,6 +299,13 @@ export function scheduledAutomationIds(): string[] {
   return [...state.tasks.keys()]
     .filter((k) => k.startsWith("auto:"))
     .map((k) => k.slice("auto:".length));
+}
+
+/** Ids of AI investigations with a live scheduled task. */
+export function scheduledAgentIds(): string[] {
+  return [...state.tasks.keys()]
+    .filter((k) => k.startsWith("agent:"))
+    .map((k) => k.slice("agent:".length));
 }
 
 /**

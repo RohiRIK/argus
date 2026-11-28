@@ -22,6 +22,7 @@ import {
   type CatalogAutomationItem,
 } from "@/components/automations-client";
 import { cn } from "@/lib/utils";
+import { CatalogAgents, agentTemplateMatches, type CatalogAgentTemplate } from "@/components/agents/catalog-agents";
 import {
   CATALOG_CATEGORIES,
   automatedStateLabel,
@@ -41,6 +42,7 @@ import {
   type CatalogState,
   type CatalogStateFilter,
   type CatalogTypeFilter,
+  type CatalogTypeView,
 } from "@/lib/catalog-items";
 import type { PluginDataSource } from "@/services/reports/types";
 
@@ -301,6 +303,7 @@ export function CatalogClient({
   recipientGroups = [],
   initialType = "all",
   quarantinedCount = 0,
+  agents = null,
 }: {
   reports: CatalogReport[];
   initialJobsByReport?: Record<string, CatalogJobRef[]>;
@@ -310,14 +313,23 @@ export function CatalogClient({
   automationPacks?: CatalogAutomationPack[];
   automationIntegration?: AutomationIntegrationInfo | null;
   recipientGroups?: { id: string; name: string }[];
-  initialType?: CatalogTypeFilter;
+  initialType?: CatalogTypeView;
   quarantinedCount?: number;
+  /** Built-in AI investigations (null hides the Investigations type). */
+  agents?: {
+    aiEnabled: boolean;
+    templates: CatalogAgentTemplate[];
+    addedByTemplate: Record<string, { id: string; name: string }[]>;
+  } | null;
 }) {
   const router = useRouter();
   const toast = useToast();
 
   const [query, setQuery] = useState("");
-  const [typeFilter, setTypeFilterState] = useState<CatalogTypeFilter>(initialType);
+  const [typeView, setTypeFilterState] = useState<CatalogTypeView>(initialType);
+  const agentView = typeView === "agent";
+  /** Item filtering ignores the Investigations view (templates render on their own). */
+  const typeFilter: CatalogTypeFilter = agentView ? "all" : typeView;
   const [category, setCategory] = useState<CategoryFilter>("all");
   const [serviceFilter, setServiceFilter] = useState<string>("all");
   const [activePackKey, setActivePackKey] = useState<string | null>(null);
@@ -358,7 +370,7 @@ export function CatalogClient({
   }, []);
 
   /** Change the type filter and mirror it in the URL (`/catalog?type=…`) without a navigation. */
-  function setTypeFilter(next: CatalogTypeFilter) {
+  function setTypeFilter(next: CatalogTypeView) {
     setTypeFilterState(next);
     setActivePackKey(null);
     try {
@@ -431,7 +443,11 @@ export function CatalogClient({
     ],
     [automationPacks],
   );
-  const visiblePacks = typeFilter === "all" ? packs : packs.filter((p) => p.type === typeFilter);
+  const agentMatches = useMemo(
+    () => (agents?.templates ?? []).filter((t) => agentTemplateMatches(t, query)),
+    [agents, query],
+  );
+  const visiblePacks = agentView ? [] : typeFilter === "all" ? packs : packs.filter((p) => p.type === typeFilter);
   const activePack = activePackKey ? packs.find((p) => p.key === activePackKey) ?? null : null;
 
   const hasPreviewItems = useMemo(() => items.some((i) => i.maturity === "preview"), [items]);
@@ -909,15 +925,26 @@ export function CatalogClient({
             {(["all", "report", "automation"] as const).map((t) => (
               <FacetRow
                 key={t}
-                active={typeFilter === t}
+                active={typeView === t}
                 onClick={() => setTypeFilter(t)}
                 label={t === "all" ? "Everything" : TYPE_META[t].plural}
                 count={counts.types[t]}
                 testId={`catalog-type-${t}`}
               />
             ))}
+            {agents && (
+              <FacetRow
+                active={agentView}
+                onClick={() => setTypeFilter("agent")}
+                label="AI investigations"
+                count={agents.templates.length}
+                testId="catalog-type-agent"
+              />
+            )}
           </FacetSection>
 
+          {!agentView && (
+          <>
           <FacetSection title="Category" open testId="catalog-category-chips">
             {CATALOG_CATEGORIES.filter((c) => typedCounts.categories[c] > 0).map((c) => (
               <FacetRow
@@ -979,6 +1006,8 @@ export function CatalogClient({
               )}
             </FacetSection>
           )}
+          </>
+          )}
         </aside>
 
         <div className="min-w-0">
@@ -987,7 +1016,7 @@ export function CatalogClient({
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search reports and automations…"
+              placeholder={agentView ? "Search investigations…" : "Search reports and automations…"}
               data-testid="catalog-search"
               className="h-9 min-w-[200px] flex-1"
             />
@@ -1017,6 +1046,10 @@ export function CatalogClient({
               ]}
             />
           </div>
+          {agentView && agents ? (
+            <CatalogAgents aiEnabled={agents.aiEnabled} templates={agentMatches} addedByTemplate={agents.addedByTemplate} />
+          ) : (
+          <>
           <p className="mb-3 text-xs text-fg-muted" data-testid="catalog-count">
             {filtered.length === items.length
               ? `${items.length} items`
@@ -1175,6 +1208,13 @@ export function CatalogClient({
           </div>
         </div>
       )}
+          {!agentView && agents?.aiEnabled && agentMatches.length > 0 && (
+            <div className="mt-6">
+              <CatalogAgents heading aiEnabled templates={agentMatches} addedByTemplate={agents.addedByTemplate} />
+            </div>
+          )}
+          </>
+          )}
         </div>
       </div>
 
