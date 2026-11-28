@@ -27,6 +27,7 @@ data/
 .env
 .env.local
 .env.*.local
+secrets/
 *.key
 
 # Logs (root runtime dir only — anchored so it doesn't swallow src/app/api/logs/)

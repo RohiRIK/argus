@@ -8,6 +8,7 @@ import { vaultService } from "@/services/vault/vault";
 import { AI_INTEGRATION, aiConfigService, aiKeyName } from "./config";
 import type { AiModelSettings } from "./model";
 import { normalizeBaseUrl } from "./models";
+import { assertOutboundUrl } from "@/lib/outbound-url";
 import { aiProviderInfo, type AiProviderId } from "./providers";
 
 const LEGACY_ID = "legacy-default";
@@ -140,6 +141,8 @@ export const modelConnections = {
     const info = aiProviderInfo(input.provider);
     const baseUrl = info.baseUrl ? normalizeBaseUrl(input.baseUrl ?? undefined) ?? info.baseUrl.defaultValue ?? null : null;
     if (info.baseUrl?.required && !baseUrl) throw new ValidationError(`Enter the ${info.baseUrl.label.toLowerCase()}.`);
+    // Before the test call below sends anything there (no cloud metadata / link-local).
+    if (baseUrl) await assertOutboundUrl(baseUrl, "model-server", { field: "baseUrl" });
     if (previous && (previous.provider !== input.provider || (normalizeBaseUrl(previous.baseUrl ?? undefined) ?? info.baseUrl?.defaultValue ?? null) !== baseUrl)) {
       throw new ValidationError("Add a new connection to change provider or endpoint. Existing investigations will keep their current destination.");
     }
@@ -169,7 +172,9 @@ export const modelConnections = {
   async verify(id: string, test: (settings: AiModelSettings) => Promise<{ ok: boolean; error?: string }>) {
     aiConfigService.assertNoticeAccepted();
     const previous = requireConnection(id);
-    const result = await test(this.resolve(id, true));
+    const settings = this.resolve(id, true);
+    if (settings.baseUrl) await assertOutboundUrl(settings.baseUrl, "model-server", { field: "baseUrl" });
+    const result = await test(settings);
     const { connections, defaultId } = current();
     if (JSON.stringify(previous) !== JSON.stringify(requireConnection(id))) throw new ConflictError("This connection changed during the test.");
     persist(connections.map((c) => c.id === id ? {

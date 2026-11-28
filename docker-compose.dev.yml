@@ -4,8 +4,23 @@ services:
     build: .
     container_name: argus-dev
     init: true
+    # Hardening: read-only root filesystem (only the data volume and two tmpfs
+    # mounts are writable), no Linux capabilities (the app listens on 8100, so it
+    # needs none), and limits so a runaway run can't take the host down.
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+      - /app/.next/cache:size=256m,uid=1000,gid=1000
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
+    mem_limit: ${ARGUS_MEM_LIMIT:-2g}
+    pids_limit: 512
+    # Lets Argus reach services on the Docker host, e.g. Ollama at
+    # http://host.docker.internal:11434/v1 (the default in Settings → AI).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       # HTTPS on all interfaces: the container makes its own certificate and every
       # page/API needs the operator access key. Set ARGUS_BIND=127.0.0.1 to keep
@@ -38,13 +53,26 @@ services:
     build: .
     container_name: argus-dev-worker
     init: true
+    # Same hardening as the web container (the heartbeat file lives in /tmp).
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
+    mem_limit: ${ARGUS_WORKER_MEM_LIMIT:-2g}
+    pids_limit: 512
+    # AI investigations run here, so Ollama on the Docker host must be reachable too.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     command: ["bun", "run", "worker"]
     environment:
       ARGUS_MASTER_KEY: ${ARGUS_DEV_MASTER_KEY:-${ARGUS_MASTER_KEY:?Set ARGUS_DEV_MASTER_KEY or ARGUS_MASTER_KEY}}
       ARGUS_ENV: dev
       ARGUS_DB_PATH: /app/data/argus-dev.db
+      # With a Compose secret: same change as above (ARGUS_MASTER_KEY_FILE + secrets:).
+      # ARGUS_MASTER_KEY_FILE: /run/secrets/argus_master_key
       ARGUS_PROCESS_ROLE: worker
       # Reports + automations at once, and AI investigations at once (separate limits).
       ARGUS_MAX_CONCURRENT_RUNS: ${ARGUS_MAX_CONCURRENT_RUNS:-4}
@@ -62,6 +90,8 @@ services:
       start_period: 20s
       retries: 3
     # SIGTERM lets runs in progress finish for up to 25 s; unfinished ones are retried.
+    # secrets:
+    #   - argus_master_key
     stop_grace_period: 30s
     restart: unless-stopped
 

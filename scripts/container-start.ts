@@ -10,6 +10,7 @@
  */
 import { dirname, resolve } from "node:path";
 import { getEnv } from "../src/config/env";
+import { childEnv } from "../src/config/master-key-file";
 import { ensureTlsCertificate } from "../src/services/tls/certificate";
 import { createHttpsProxy } from "../src/services/tls/https-proxy";
 
@@ -19,7 +20,9 @@ const log = (msg: string) => console.log(`[argus] ${msg}`);
 function startNext(host: string, port: number) {
   return Bun.spawn(["bun", "--bun", "next", "start", "-H", host, "-p", String(port)], {
     stdio: ["inherit", "inherit", "inherit"],
-    env: process.env,
+    // With ARGUS_MASTER_KEY_FILE, next start reads the file itself, so the key
+    // is not copied into its environment (/proc/<pid>/environ).
+    env: childEnv(),
   });
 }
 

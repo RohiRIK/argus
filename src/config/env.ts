@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { loadMasterKeyFile } from "./master-key-file";
 
 /**
  * Environment schema. Only ARGUS_MASTER_KEY is a true secret; everything else
@@ -12,6 +13,9 @@ const envSchema = z.object({
     .string()
     .regex(/^[0-9a-fA-F]{64}$/u, "ARGUS_MASTER_KEY must be 64 hex characters (32 bytes)")
     .optional(),
+  // Read the key from this file instead (Docker / Compose secrets, e.g.
+  // /run/secrets/argus_master_key). See src/config/master-key-file.ts.
+  ARGUS_MASTER_KEY_FILE: z.string().optional(),
   // 8100 = the hundred eyes of Argus Panoptes (Ovid). Override with PORT.
   PORT: z.coerce.number().int().positive().default(8100),
   ARGUS_DB_PATH: z.string().min(1).default("./data/argus.db"),
@@ -49,6 +53,9 @@ const envSchema = z.object({
   ARGUS_TLS_KEY_FILE: z.string().min(1).optional(),
   // Loopback port `next start` listens on behind the HTTPS front.
   ARGUS_INTERNAL_PORT: z.coerce.number().int().positive().default(8180),
+  // Default Ollama server URL in Settings → AI. The image sets
+  // http://host.docker.internal:11434/v1 (localhost is the container itself).
+  ARGUS_OLLAMA_URL: z.string().optional(),
   NODE_ENV: z.enum(["development", "production", "test"]).default("development"),
 });
 
@@ -60,6 +67,7 @@ export type Env = z.infer<typeof envSchema>;
  * the first read would be invisible). Throws on malformed values.
  */
 export function getEnv(): Env {
+  loadMasterKeyFile();
   const parsed = envSchema.safeParse(process.env);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
