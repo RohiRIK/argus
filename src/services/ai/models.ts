@@ -1,5 +1,6 @@
 import { AiProviderError, ValidationError } from "@/lib/errors";
 import { aiProviderInfo, type AiProviderId } from "./providers";
+import { assertOutboundUrl } from "@/lib/outbound-url";
 
 /**
  * Live model lists from each provider's own API, so the admin picks a model
@@ -89,6 +90,7 @@ export async function listModels(input: ListModelsInput, fetchImpl: FetchLike = 
   if (info.baseUrl?.required && !baseUrl) {
     throw new ValidationError(`Enter the ${info.baseUrl.label.toLowerCase()} first.`, { baseUrl: "Required" });
   }
+  if (baseUrl) await assertOutboundUrl(baseUrl, "model-server", { field: "baseUrl" });
 
   if (info.endpoint) {
     const body = await getJson(fetchImpl, `${info.endpoint}/models`, { authorization: `Bearer ${key}` }, info.label);

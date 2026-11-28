@@ -2,6 +2,7 @@ import { webhooksDao } from "@/db/dao/webhooks";
 import { ok, fail } from "@/lib/api";
 import { parseBody, webhookUpdateSchema } from "@/lib/validation";
 import { NotFoundError } from "@/lib/errors";
+import { assertOutboundUrl } from "@/lib/outbound-url";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +12,7 @@ export async function PUT(req: Request, { params }: Ctx) {
   try {
     const { id } = await params;
     const patch = await parseBody(req, webhookUpdateSchema);
+    if (patch.url) await assertOutboundUrl(patch.url, "public");
     const updated = webhooksDao.update(id, patch);
     if (!updated) throw new NotFoundError(`Webhook ${id} not found`);
     return ok(updated);

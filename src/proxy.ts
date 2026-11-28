@@ -16,8 +16,36 @@ import { resolveIdentity } from "@/services/auth/identity";
 const CHANGE_PASSWORD_PAGE = "/change-password";
 const PASSWORD_CHANGE_PATHS = new Set([CHANGE_PASSWORD_PAGE, "/api/auth/password", "/api/auth/logout", "/api/auth/me"]);
 
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * CSRF guard: a state-changing request must come from an Argus page. Browsers mark
+ * every request with Sec-Fetch-Site and send Origin on POST/PUT/PATCH/DELETE, so a
+ * form or fetch from another site is refused here. Scripts and CI send neither
+ * header and authenticate with the bearer key, which a browser never attaches on its own.
+ */
+export function isCrossSiteWrite(req: Request): boolean {
+  if (SAFE_METHODS.has(req.method.toUpperCase())) return false;
+  const site = req.headers.get("sec-fetch-site");
+  if (site && site !== "same-origin" && site !== "none") return true;
+  const origin = req.headers.get("origin");
+  if (!origin) return false;
+  const host = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || req.headers.get("host");
+  try {
+    return !host || new URL(origin).host.toLowerCase() !== host.toLowerCase();
+  } catch {
+    return true; // "null" (sandboxed iframe, file://) or garbage
+  }
+}
+
 export async function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
+  if (isCrossSiteWrite(req)) {
+    return NextResponse.json(
+      { success: false, error: { code: "ForbiddenError", message: "Cross-site request refused." } },
+      { status: 403 },
+    );
+  }
   // Never trust a client-supplied identity or role header.
   const headers = new Headers(req.headers);
   headers.delete(USER_HEADER);
