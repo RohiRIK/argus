@@ -1,5 +1,5 @@
 import { auditDao } from "@/db/dao/audit";
-import { AUTOMATION_PROVIDER } from "@/services/graph/automation-client";
+import { dedicatedApp } from "@/services/graph/dedicated-apps";
 import { ok, fail } from "@/lib/api";
 import { ValidationError } from "@/lib/errors";
 
@@ -11,7 +11,7 @@ type Ctx = { params: Promise<{ provider: string }> };
 export async function GET(_req: Request, { params }: Ctx) {
   try {
     const { provider } = await params;
-    if (provider !== "microsoft365" && provider !== AUTOMATION_PROVIDER) {
+    if (provider !== "microsoft365" && !dedicatedApp(provider)) {
       throw new ValidationError("Audit is only supported for microsoft365 and microsoft365-automation");
     }
     return ok(auditDao.listForProvider(provider, 25));

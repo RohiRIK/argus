@@ -36,6 +36,9 @@ describe("database", () => {
     const names = rows.map((r) => r.name).sort();
     expect(names).toEqual(
       [
+        "agent_proposals",
+        "agent_runs",
+        "agents",
         "alert_incidents",
         "audit",
         "automation_actions",

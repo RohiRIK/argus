@@ -146,7 +146,7 @@ export const vaultInputSchema = z
         continue;
       }
       if (
-        (key === "tenantId" || key === "clientId" || key === "auto_tenantId" || key === "auto_clientId") &&
+        /^((auto|agent)_)?(tenantId|clientId)$/u.test(key) &&
         !GUID_RE.test(val)
       ) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, path: [key], message: `${key} must be a valid UUID/GUID` });

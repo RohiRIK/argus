@@ -5,12 +5,9 @@ import { generateSelfSignedCert, buildAzureCertScripts } from "@/services/graph/
 import { requiredScopes } from "@/services/graph/connection-test";
 import { clearTokenCache } from "@/services/graph/auth";
 import { resetGraphClient } from "@/services/graph/client";
-import {
-  AUTOMATION_PROVIDER,
-  clearAutomationTokenCache,
-  requiredAutomationScopes,
-  resetAutomationGraphClient,
-} from "@/services/graph/automation-client";
+import { dedicatedApp } from "@/services/graph/dedicated-apps";
+import { appVaultKeys } from "@/services/graph/entra-apps";
+import type { EntraAppClient } from "@/services/graph/entra-app-client";
 import { AUTHORIZE_CALLBACK_PATH } from "@/lib/graph-consent";
 import { getPublicOrigin } from "@/lib/request-origin";
 import { ok, fail } from "@/lib/api";
@@ -20,10 +17,20 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ provider: string }> };
 
-function keysForProvider(provider: string) {
+function keysForProvider(provider: string): {
+  app: EntraAppClient | null;
+  appName: string;
+  fileName: string;
+  clientId: string;
+  privateKey: string;
+  thumbprint: string;
+  x5t: string;
+  publicPem: string;
+  expiresAt: string;
+} {
   if (provider === "microsoft365") {
     return {
-      isAuto: false,
+      app: null,
       appName: "Argus M365",
       fileName: "argus-m365.cer",
       clientId: "clientId",
@@ -34,20 +41,22 @@ function keysForProvider(provider: string) {
       expiresAt: "certExpiresAt",
     };
   }
-  if (provider === AUTOMATION_PROVIDER) {
+  const app = dedicatedApp(provider);
+  if (app) {
+    const v = appVaultKeys(app.profile);
     return {
-      isAuto: true,
-      appName: "Argus M365 Automation",
-      fileName: "argus-m365-automation.cer",
-      clientId: "auto_clientId",
-      privateKey: "auto_clientPrivateKey",
-      thumbprint: "auto_certThumbprint",
-      x5t: "auto_certThumbprintX5t",
-      publicPem: "auto_certPublicPem",
-      expiresAt: "auto_certExpiresAt",
+      app,
+      appName: app.profile.defaultAppName,
+      fileName: app.profile.certFileName,
+      clientId: v.clientId,
+      privateKey: v.clientPrivateKey,
+      thumbprint: v.certThumbprint,
+      x5t: v.certThumbprintX5t,
+      publicPem: v.certPublicPem,
+      expiresAt: v.certExpiresAt,
     };
   }
-  throw new ValidationError("Only supported for microsoft365 and microsoft365-automation");
+  throw new ValidationError("Only supported for microsoft365 and the dedicated Microsoft 365 apps");
 }
 
 /** GET /api/integrations/:provider/cert — read certificate metadata or download public .cer file. */
@@ -71,7 +80,7 @@ export async function GET(req: Request, { params }: Ctx) {
       });
     }
 
-    const scopes = k.isAuto ? await requiredAutomationScopes() : requiredScopes();
+    const scopes = k.app ? await k.app.requiredScopes() : requiredScopes();
     const origin = getPublicOrigin(req);
     const scripts = certPem
       ? buildAzureCertScripts({
@@ -109,15 +118,15 @@ export async function POST(req: Request, { params }: Ctx) {
     vaultService.set(k.publicPem, cert.certPem);
     vaultService.set(k.expiresAt, cert.notAfterIso);
 
-    if (k.isAuto) {
-      clearAutomationTokenCache();
-      resetAutomationGraphClient();
+    if (k.app) {
+      k.app.clearTokenCache();
+      k.app.resetGraphClient();
     } else {
       clearTokenCache();
       resetGraphClient();
     }
 
-    const scopes = k.isAuto ? await requiredAutomationScopes() : requiredScopes();
+    const scopes = k.app ? await k.app.requiredScopes() : requiredScopes();
     const origin = getPublicOrigin(req);
     const scripts = buildAzureCertScripts({
       appName: k.appName,

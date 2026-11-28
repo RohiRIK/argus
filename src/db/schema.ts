@@ -466,6 +466,104 @@ export const automationLogs = sqliteTable("automation_logs", {
   run: index("idx_automation_logs_run").on(t.runId, t.timestamp),
 }));
 
+/** Severity of one AI investigation finding. */
+export type AgentFindingSeverity = "info" | "low" | "medium" | "high" | "critical";
+
+export interface AgentFinding {
+  severity: AgentFindingSeverity;
+  title: string;
+  detail: string;
+  /** Concrete facts the agent saw (counts, names, timestamps). */
+  evidence: string[];
+  /** Users, apps, devices or groups the finding is about. */
+  affected: string[];
+  recommendation: string;
+}
+
+/** One tool call an agent made during a run (shown for transparency). */
+export interface AgentStep {
+  tool: string;
+  input: Record<string, unknown>;
+  /** Short preview of what the tool returned. */
+  output: string;
+  ok: boolean;
+  ms: number;
+}
+
+/**
+ * AI investigations (agents): an instruction + allowed tools + optional schedule.
+ * Tools are read-only (reports, Graph GETs); a suggested tenant change becomes an
+ * `agent_proposals` row an admin approves.
+ */
+export const agents = sqliteTable("agents", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  /** Built-in catalog template this agent was created from, if any. */
+  templateId: text("template_id"),
+  instructions: text("instructions").notNull(),
+  tools: text("tools", { mode: "json" }).$type<string[]>().notNull().default([]),
+  /** Report ids the run_report tool may use; empty = any report in the catalog. */
+  reportIds: text("report_ids", { mode: "json" }).$type<string[]>().notNull().default([]),
+  maxSteps: integer("max_steps").notNull().default(12),
+  scheduleType: text("schedule_type", { enum: ["manual", "preset", "cron"] }).notNull().default("manual"),
+  schedulePreset: text("schedule_preset"),
+  cronExpression: text("cron_expression"),
+  recipients: text("recipients", { mode: "json" }).$type<Recipients>().notNull().default([]),
+  recipientGroupIds: text("recipient_group_ids", { mode: "json" }).$type<string[]>().notNull().default([]),
+  notifyOn: text("notify_on", { enum: ["always", "findings_only", "never"] }).notNull().default("findings_only"),
+  status: text("status", { enum: ["active", "disabled"] }).notNull().default("active"),
+  createdBy: text("created_by"),
+  createdAt: text("created_at").notNull().default(nowIso),
+  updatedAt: text("updated_at").notNull().default(nowIso),
+});
+
+export const agentRuns = sqliteTable("agent_runs", {
+  id: text("id").primaryKey(),
+  agentId: text("agent_id")
+    .notNull()
+    .references(() => agents.id, { onDelete: "cascade" }),
+  trigger: text("trigger", { enum: ["manual", "schedule"] }).notNull().default("manual"),
+  triggeredBy: text("triggered_by"),
+  status: text("status", { enum: ["running", "success", "failed", "interrupted"] }).notNull(),
+  provider: text("provider"),
+  model: text("model"),
+  summary: text("summary"),
+  findings: text("findings", { mode: "json" }).$type<AgentFinding[]>().notNull().default([]),
+  steps: text("steps", { mode: "json" }).$type<AgentStep[]>().notNull().default([]),
+  inputTokens: integer("input_tokens").notNull().default(0),
+  outputTokens: integer("output_tokens").notNull().default(0),
+  errorMessage: text("error_message"),
+  emailSent: integer("email_sent", { mode: "boolean" }).notNull().default(false),
+  startedAt: text("started_at").notNull(),
+  endedAt: text("ended_at"),
+}, (t) => ({
+  agentStarted: index("idx_agent_runs_agent_started").on(t.agentId, t.startedAt),
+  started: index("idx_agent_runs_started").on(t.startedAt),
+}));
+
+/** A tenant change an agent suggested: an automation run in Enforce, waiting for an admin. */
+export const agentProposals = sqliteTable("agent_proposals", {
+  id: text("id").primaryKey(),
+  runId: text("run_id")
+    .notNull()
+    .references(() => agentRuns.id, { onDelete: "cascade" }),
+  agentId: text("agent_id")
+    .notNull()
+    .references(() => agents.id, { onDelete: "cascade" }),
+  automationType: text("automation_type").notNull(),
+  params: text("params", { mode: "json" }).$type<Record<string, unknown>>().notNull().default({}),
+  reason: text("reason").notNull(),
+  status: text("status", { enum: ["pending", "approved", "rejected"] }).notNull().default("pending"),
+  /** Automation policy created on approval (starts in Audit, like every policy). */
+  policyId: text("policy_id"),
+  decidedBy: text("decided_by"),
+  decidedAt: text("decided_at"),
+  createdAt: text("created_at").notNull().default(nowIso),
+}, (t) => ({
+  statusCreated: index("idx_agent_proposals_status").on(t.status, t.createdAt),
+}));
+
 // Inferred row types for use across services/DAOs.
 export type Job = typeof jobs.$inferSelect;
 export type NewJob = typeof jobs.$inferInsert;
@@ -497,3 +595,7 @@ export type AutomationAction = typeof automationActions.$inferSelect;
 export type NewAutomationAction = typeof automationActions.$inferInsert;
 export type AutomationLog = typeof automationLogs.$inferSelect;
 export type NewAutomationLog = typeof automationLogs.$inferInsert;
+export type Agent = typeof agents.$inferSelect;
+export type NewAgent = typeof agents.$inferInsert;
+export type AgentRun = typeof agentRuns.$inferSelect;
+export type AgentProposal = typeof agentProposals.$inferSelect;

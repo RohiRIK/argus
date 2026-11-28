@@ -10,6 +10,8 @@ import type { AutomationCategory, AutomationRiskLevel } from "@/services/automat
 
 export type CatalogItemType = "report" | "automation";
 export type CatalogTypeFilter = "all" | CatalogItemType;
+/** The Type facet: catalog item types plus built-in AI investigations (rendered separately). */
+export type CatalogTypeView = CatalogTypeFilter | "agent";
 
 /** The four category chips shared by reports and automations. */
 export type CatalogCategory = "identity" | "security" | "infrastructure" | "custom";
@@ -196,8 +198,9 @@ export function automationsByPairedReport(
 }
 
 /** `?type=` query value → initial type filter (anything unknown → "all"). */
-export function parseCatalogTypeParam(value: string | string[] | undefined | null): CatalogTypeFilter {
+export function parseCatalogTypeParam(value: string | string[] | undefined | null): CatalogTypeView {
   const v = Array.isArray(value) ? value[0] : value;
+  if (v === "agent" || v === "agents" || v === "investigation" || v === "investigations") return "agent";
   if (v === "automation" || v === "automations") return "automation";
   if (v === "report" || v === "reports") return "report";
   return "all";

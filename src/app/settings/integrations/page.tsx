@@ -164,7 +164,7 @@ const STEP_TONE: Record<DeployStep["status"], string> = {
   error: "text-danger",
 };
 
-/** Labels one of the two Entra apps on this page (reporting vs automation). */
+/** Labels one of the Entra apps on this page (reporting, automation, AI agents). */
 function IntegrationSectionHeading({
   title,
   hint,
@@ -1484,6 +1484,13 @@ export default function IntegrationsPage() {
         className="pt-4"
       />
       <AutomationIntegrationCard keyMissing={keyMissing} />
+      <IntegrationSectionHeading
+        testId="integrations-section-agents"
+        title="AI agents app (read-only — used only by AI investigations)"
+        hint="A separate Entra app with read scopes only, so AI investigations can be audited and revoked on their own."
+        className="pt-4"
+      />
+      <AutomationIntegrationCard keyMissing={keyMissing} variant="agents" />
     </div>
   );
 }
