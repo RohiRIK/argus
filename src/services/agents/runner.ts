@@ -4,6 +4,7 @@ import { auditDao } from "@/db/dao/audit";
 import { settingsDao } from "@/db/dao/settings";
 import type { Agent, AgentFinding, AgentRun, AgentStep } from "@/db/schema";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
+import { agentsAppReadiness } from "@/services/ai/connections";
 import { aiConfigService } from "@/services/ai/config";
 import { languageModel, providerErrorMessage, savedModelSettings } from "@/services/ai/model";
 import { liveAgentsGraphTransport, type AgentGraphTransport } from "@/services/graph/agents-client";
@@ -55,6 +56,7 @@ export function assertAiEnabled(): void {
   if (!cfg.enabled) {
     throw new ValidationError("AI investigations are turned off. An admin can turn them on in Settings → AI.");
   }
+  aiConfigService.assertNoticeAccepted();
   if (!cfg.provider || !cfg.model) {
     throw new ValidationError("Choose an AI provider and model in Settings → AI first.");
   }
@@ -101,7 +103,10 @@ export async function runAgent(agentId: string, opts: RunAgentOptions, deps: Run
   assertAiEnabled();
   if (inFlight.has(agent.id)) throw new ConflictError(`"${agent.name}" is already running.`);
 
-  const settings = savedModelSettings();
+  if (!deps.transport && !agentsAppReadiness().ready) {
+    throw new ValidationError("The dedicated read-only AI Agents app is not verified. Check Settings → Integrations.");
+  }
+  const settings = savedModelSettings(agent.modelConnectionId);
   const model = deps.model ?? languageModel(settings);
   inFlight.add(agent.id);
   const run = agentRunsDao.start({

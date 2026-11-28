@@ -29,6 +29,21 @@ All notable changes to Argus are documented here. Format follows
   Previously only baselines and row snapshots were pruned.
 
 ### Security
+- **Setup code for the first admin account** — creating the first account on a fresh
+  install now needs a code that Argus prints in its log (`docker logs argus`, or
+  `bun run auth:setup-code`). This replaces the 30-minute setup window: no restart is needed
+  if you open Argus later, and a stranger who reaches it first can't claim it.
+- **Sign-in slows down instead of locking out** — failures are counted per address and
+  username, per address, and per username, with growing delays. 5 wrong passwords no longer
+  lock the username for 15 minutes, so nobody can lock the admin out on purpose.
+- **Cross-site writes refused** — state-changing requests from another site's page (by
+  `Origin` / `Sec-Fetch-Site`) get 403.
+- **Webhooks can't reach internal addresses** — loopback, private, link-local and cloud
+  metadata addresses are refused when a webhook is saved and before each delivery, and
+  redirects are not followed. Allow an internal receiver with `ARGUS_ALLOWED_PRIVATE_HOSTS`.
+  AI base URLs can't point at link-local addresses.
+
+### Security
 - **Sign out sessions on password change** — changing your password ends your sessions on
   every other browser and device (this one stays signed in). Admin password resets,
   disabling a user and host-side `auth:reset-password` also end that user's sessions, and

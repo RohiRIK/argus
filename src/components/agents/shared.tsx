@@ -16,6 +16,8 @@ export interface AgentListItem extends Agent {
 
 export interface AgentsIndex {
   ai: { enabled: boolean; provider: string | null; model: string | null };
+  modelConnections: { id: string; name: string; provider: string; model: string; status: string; baseUrl: string | null }[];
+  defaultConnectionId: string | null;
   agents: AgentListItem[];
   pendingProposals: number;
   templates: AgentTemplate[];

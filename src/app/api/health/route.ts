@@ -6,6 +6,7 @@ import { ensureBackgroundStarted } from "@/services/worker";
 import { queueStatus } from "@/services/run-queue";
 import { ok, fail } from "@/lib/api";
 import { isAuthenticated } from "@/lib/auth/access";
+import { announceSetupCode } from "@/services/auth/accounts";
 import pkg from "../../../../package.json";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +22,8 @@ export async function GET(req: Request) {
     // this on start). A web-only process (ARGUS_PROCESS_ROLE=web) starts neither.
     ensureBackgroundStarted();
     const env = getEnv();
+    // Fresh install: put the first-time setup code in the container log at boot.
+    await announceSetupCode(env.ARGUS_MASTER_KEY).catch(() => undefined);
     const raw = getRawDb();
     const journalMode = (raw.query("PRAGMA journal_mode;").get() as { journal_mode: string })
       .journal_mode;

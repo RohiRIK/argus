@@ -20,7 +20,8 @@ const loginRoute = await import("../src/app/api/auth/login/route");
 const logoutRoute = await import("../src/app/api/auth/logout/route");
 const passwordRoute = await import("../src/app/api/auth/password/route");
 const meRoute = await import("../src/app/api/auth/me/route");
-const { readSessionToken, SESSION_COOKIE } = await import("../src/lib/auth/access");
+const { readSessionToken, SESSION_COOKIE, deriveSetupCode } = await import("../src/lib/auth/access");
+const CODE = await deriveSetupCode(MASTER);
 
 beforeAll(() => {
   runMigrations();
@@ -49,27 +50,34 @@ const cookieUser = async (res: Response) => {
 };
 
 describe("first-run setup", () => {
-  test("reports that setup is needed and open", async () => {
+  test("reports that setup is needed", async () => {
     const b = await (await setupRoute.GET()).json();
-    expect(b.data).toEqual({ needsSetup: true, setupOpen: true, minPasswordLength: 10 });
+    expect(b.data).toEqual({ needsSetup: true, minPasswordLength: 10 });
   });
 
   test("rejects a short password and a bad username", async () => {
-    expect((await setupRoute.POST(post("/api/auth/setup", { username: "admin", password: "short" }))).status).toBe(400);
-    expect((await setupRoute.POST(post("/api/auth/setup", { username: "a b", password: "long-enough-pw" }))).status).toBe(400);
+    expect((await setupRoute.POST(post("/api/auth/setup", { username: "admin", password: "short", setupCode: CODE }))).status).toBe(400);
+    expect((await setupRoute.POST(post("/api/auth/setup", { username: "a b", password: "long-enough-pw", setupCode: CODE }))).status).toBe(400);
     expect(usersDao.count()).toBe(0);
   });
 
-  test("closes after the setup window", async () => {
-    accounts.resetAuthState(Date.now() - accounts.SETUP_WINDOW_MS - 1000);
-    const res = await setupRoute.POST(post("/api/auth/setup", { username: "admin", password: "correct horse battery" }));
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.message).toMatch(/timed out/);
+  test("refuses without the setup code from the log, and slows down repeated guesses", async () => {
+    const none = await setupRoute.POST(post("/api/auth/setup", { username: "admin", password: "correct horse battery" }));
+    expect(none.status).toBe(400);
+    expect((await none.json()).error.fields).toEqual({ setupCode: "Wrong setup code" });
+    for (const code of ["0000-0000-0000-0000", "1111-1111-1111-1111"]) {
+      await setupRoute.POST(post("/api/auth/setup", { username: "admin", password: "correct horse battery", setupCode: code }));
+    }
+    const slowed = await setupRoute.POST(post("/api/auth/setup", { username: "admin", password: "correct horse battery", setupCode: CODE }));
+    expect((await slowed.json()).error.message).toMatch(/Too many failed attempts/);
+    expect(usersDao.count()).toBe(0);
     accounts.resetAuthState();
   });
 
   test("creates the admin (argon2id, lowercased) and signs it in", async () => {
-    const res = await setupRoute.POST(post("/api/auth/setup", { username: "Admin", password: "correct horse battery" }));
+    // Case, spaces and dashes in the typed code do not matter.
+    const typed = ` ${CODE.replaceAll("-", "").toLowerCase()} `;
+    const res = await setupRoute.POST(post("/api/auth/setup", { username: "Admin", password: "correct horse battery", setupCode: typed }));
     expect(res.status).toBe(200);
     expect(await cookieUser(res)).toBe("admin");
     const u = usersDao.findByUsername("admin")!;
@@ -78,7 +86,7 @@ describe("first-run setup", () => {
   });
 
   test("cannot run twice", async () => {
-    const res = await setupRoute.POST(post("/api/auth/setup", { username: "eve", password: "another password" }));
+    const res = await setupRoute.POST(post("/api/auth/setup", { username: "eve", password: "another password", setupCode: CODE }));
     expect(res.status).toBe(409);
     expect((await (await setupRoute.GET()).json()).data.needsSetup).toBe(false);
   });
@@ -115,12 +123,15 @@ describe("sign-in", () => {
     expect(auditDao.list().some((x) => x.action === "auth.login" && x.outcome === "error")).toBe(true);
   });
 
-  test("locks a username after 5 failures, even for the right password", async () => {
+  test("slows one address after 3 failures, without locking the admin out elsewhere", async () => {
     accounts.resetAuthState();
-    for (let i = 0; i < 5; i++) await loginRoute.POST(post("/api/auth/login", { username: "admin", password: "wrong-password!" }));
-    const locked = await loginRoute.POST(post("/api/auth/login", { username: "admin", password: "correct horse battery" }));
-    expect(locked.status).toBe(401);
-    expect((await locked.json()).error.message).toMatch(/Too many failed attempts/);
+    const from = (ip: string, password: string) =>
+      loginRoute.POST(post("/api/auth/login", { username: "admin", password }, { "x-forwarded-for": ip }));
+    for (let i = 0; i < 3; i++) await from("203.0.113.9", "wrong-password!");
+    const slowed = await from("203.0.113.9", "correct horse battery");
+    expect(slowed.status).toBe(401);
+    expect((await slowed.json()).error.message).toMatch(/Too many failed attempts — try again in 1 second/);
+    expect((await from("198.51.100.4", "correct horse battery")).status).toBe(200);
     accounts.resetAuthState();
   });
 });

@@ -5,11 +5,13 @@ import type { Agent } from "@/db/schema";
 import { isValidCron } from "@/lib/cron";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { addOrReplaceAgent, removeAgent } from "@/services/scheduler";
+import { modelConnections } from "@/services/ai/connections";
 import { getAgentTemplate } from "./templates";
 import { AGENT_TOOL_IDS, agentRunnableReports } from "./tools";
 import { isAgentRunning } from "./runner";
 
 const baseSchema = z.object({
+  modelConnectionId: z.string().min(1).max(80).nullable().optional(),
   name: z.string().trim().min(1).max(120),
   description: z.string().max(2000).default(""),
   instructions: z.string().trim().min(10, "Describe what to investigate (at least a sentence).").max(8000),
@@ -43,12 +45,13 @@ function checkReports(ids: readonly string[]) {
 // Typed by their parsed output (defaults applied), which is what parseBody returns.
 export const agentInputSchema = baseSchema as unknown as z.ZodType<z.output<typeof baseSchema>>;
 export const agentUpdateSchema = baseSchema.partial() as unknown as z.ZodType<Partial<z.output<typeof baseSchema>>>;
-export const agentFromTemplateSchema = z.object({ templateId: z.string().min(1) });
+export const agentFromTemplateSchema = z.object({ templateId: z.string().min(1), manual: z.boolean().optional() });
 
 export type AgentInput = z.output<typeof baseSchema>;
 
 export const agentsService = {
   create(input: AgentInput, actor: string): Agent {
+    modelConnections.assertExists(input.modelConnectionId);
     checkSchedule(input);
     checkReports(input.reportIds);
     const agent = agentsDao.create({ ...input, schedulePreset: input.schedulePreset ?? null, cronExpression: input.cronExpression ?? null, createdBy: actor });
@@ -57,7 +60,7 @@ export const agentsService = {
     return agent;
   },
 
-  createFromTemplate(templateId: string, actor: string): Agent {
+  createFromTemplate(templateId: string, actor: string, manual = false): Agent {
     const t = getAgentTemplate(templateId);
     if (!t) throw new NotFoundError(`Unknown investigation template ${templateId}`);
     const agent = agentsDao.create({
@@ -68,8 +71,8 @@ export const agentsService = {
       tools: t.tools,
       reportIds: t.reportIds.filter((id) => agentRunnableReports().some((r) => r.id === id)),
       maxSteps: t.maxSteps,
-      scheduleType: "preset",
-      schedulePreset: t.schedulePreset,
+      scheduleType: manual ? "manual" : "preset",
+      schedulePreset: manual ? null : t.schedulePreset,
       cronExpression: null,
       notifyOn: "findings_only",
       status: "active",
@@ -84,6 +87,7 @@ export const agentsService = {
     const existing = agentsDao.findById(id);
     if (!existing) throw new NotFoundError(`Investigation ${id} not found`);
     const merged = { ...existing, ...patch };
+    if (patch.modelConnectionId !== undefined) modelConnections.assertExists(patch.modelConnectionId);
     checkSchedule(merged);
     if (patch.reportIds) checkReports(patch.reportIds);
     const updated = agentsDao.update(id, patch)!;

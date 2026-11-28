@@ -117,13 +117,31 @@ Local Bun runs (`./install.sh`, `bun run dev`) stay on plain `http://localhost`.
 Every page and API route requires signing in with a **username and password**, except
 the sign-in page and a minimal `/api/health` (status only).
 
-- **First run:** open Argus and create the admin account on the sign-in page. For safety
-  this is only possible within **30 minutes** of Argus starting; after that, restart Argus
-  or create the account on the host (below).
+- **First run:** open Argus and create the admin account on the sign-in page. It asks for
+  the **setup code** that Argus prints in its log, so a stranger who reaches a fresh install
+  first can't claim it:
+
+  ```bash
+  docker logs argus 2>&1 | grep "setup code"   # or: docker exec argus bun run auth:setup-code
+  bun run auth:setup-code                       # local install
+  ```
+
+  The code only works while no account exists.
 - **Sessions** last 12 hours. Change your password under **Settings → Account**.
-- **5 wrong passwords** lock that username for 15 minutes.
-- **Forgot the password / setup window closed:** on the host, set a new random password
-  (it also creates the account if it doesn't exist):
+- **Wrong passwords slow down sign-in** instead of locking the account: after 3 failures
+  from one address for a username, each try waits longer (1 s, 2 s, 4 s … up to 15 minutes).
+  An address that fails 20 times across usernames is slowed the same way, and one username
+  failing from many addresses waits at most 30 seconds. A correct sign-in from another
+  address still works, so nobody can lock the admin out on purpose.
+- **Writes from other sites are refused:** a POST/PUT/PATCH/DELETE that a browser sends
+  from another site (a different `Origin`) gets 403, so a page elsewhere can't act with
+  your session.
+- **Outgoing URLs:** webhooks can't target loopback, private, link-local or cloud metadata
+  addresses (`169.254.169.254`). To allow an internal receiver such as n8n, list its host in
+  `ARGUS_ALLOWED_PRIVATE_HOSTS`. AI model servers (Ollama, LM Studio) may be on your LAN,
+  but not on link-local addresses.
+- **Forgot the password:** on the host, set a new random password (it also creates the
+  account if it doesn't exist):
 
 ```bash
 bun run auth:reset-password admin                    # local install
@@ -264,8 +282,10 @@ audit log (`maintenance.backup`, `maintenance.retention`).
 | `/api/health` 500 `no such table: vault` | Run `bun run db:migrate && bun run db:seed` (the installer does this). |
 | `docker compose down` errors about `ARGUS_MASTER_KEY` | Export `ARGUS_MASTER_KEY` first (`export ARGUS_MASTER_KEY=$(grep ^ARGUS_MASTER_KEY= .env \| cut -d= -f2)`). |
 | Device Login blocked by Conditional Access | Switch to **Settings → Integrations → Advanced**, generate the local certificate, upload the public `.cer` with the `az CLI` / `PowerShell` snippet, and enter Client ID / Tenant ID manually. |
-| Forgot the password, or "first-time setup has timed out" | `docker exec argus bun run auth:reset-password <username>` (local: `bun run auth:reset-password <username>`) prints a new password. |
-| "Too many failed attempts" | Wait 15 minutes, or reset the password on the host. |
+| Forgot the password | `docker exec argus bun run auth:reset-password <username>` (local: `bun run auth:reset-password <username>`) prints a new password. |
+| "Wrong setup code" on first run | Use the code from `docker logs argus` or `docker exec argus bun run auth:setup-code`. It changes if `ARGUS_MASTER_KEY` changes. |
+| "Too many failed attempts" | Wait the time shown, or sign in from another device; an admin can also reset the password. |
+| Webhook or AI URL "is not allowed" | The host is on a private or link-local address. For an internal webhook receiver, add it to `ARGUS_ALLOWED_PRIVATE_HOSTS`. |
 | Can't reach Argus from another machine | Use `https://` (plain HTTP is refused), check `ARGUS_BIND` is not `127.0.0.1`, and add the name/IP to `ARGUS_TLS_HOSTNAMES`. |
 | Browser says the certificate is not trusted | Expected for the self-signed certificate. Check the fingerprint in `docker logs argus`, or use your own with `ARGUS_TLS_CERT_FILE`/`ARGUS_TLS_KEY_FILE`. |
 | Port 8100 in use | Set `PORT`, run `bun run dev:isolated` (`8101`), or stop the other process. |
