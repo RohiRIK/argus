@@ -49,6 +49,17 @@ describe("multiple AI model connections", () => {
     expect(integrationsDao.findByProvider("ai")?.config).toMatchObject({ provider: null, model: null, baseUrl: null });
   });
 
+  test("refuses a link-local endpoint (cloud metadata) before testing it", async () => {
+    let called = false;
+    const probe = async () => { called = true; return { ok: true }; };
+    const before = modelConnections.view().connections.length;
+    await expect(
+      modelConnections.save({ ...local, name: "Metadata", baseUrl: "http://169.254.169.254/v1" }, "admin", probe),
+    ).rejects.toThrow(/link-local/);
+    expect(called).toBe(false);
+    expect(modelConnections.view().connections).toHaveLength(before);
+  });
+
   test("checks candidates before persisting them, and keeps credentials isolated even within one provider", async () => {
     const settingsBefore = savedModelSettings();
     await expect(modelConnections.save({ id: "legacy-default", ...hosted }, "admin", async () => ({ ok: false, error: "Rejected" }))).rejects.toThrow("Rejected");
