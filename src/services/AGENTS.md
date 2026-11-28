@@ -19,8 +19,9 @@
 | File | Role |
 |------|------|
 | `executor.ts` | Orchestrates run pipeline: fetch → baseline → condition → render → deliver |
-| `scheduler.ts` | node-cron management, live add/replace/remove |
-| `run-queue.ts` | Bounded concurrency, per-job lock, FIFO queue |
+| `scheduler.ts` | node-cron management, live add/replace/remove, `syncSchedules()` for a separate worker; cron fires only enqueue |
+| `run-queue.ts` | Durable queue API: enqueue a job/automation/agent run (`run_queue` row, one per target), wait for its result |
+| `worker.ts` | Claims queued rows with a lease, runs them under the report and investigation caps, retries lost runs |
 
 ## Conventions
 

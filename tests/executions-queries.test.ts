@@ -9,16 +9,14 @@ process.env.ARGUS_MASTER_KEY = "0".repeat(64);
 
 const { jobsDao } = await import("../src/db/dao/jobs");
 const { executionsDao } = await import("../src/db/dao/executions");
-const { enqueueRun, resetRunQueue } = await import("../src/services/run-queue");
+const { enqueueJobRun } = await import("../src/services/run-queue");
 const runRoute = await import("../src/app/api/jobs/[id]/run/route");
 const jobExecsRoute = await import("../src/app/api/jobs/[id]/executions/route");
 const { runMigrations } = await import("../src/db/migrate");
 const { closeDb } = await import("../src/db/client");
-import type { Execution } from "../src/db/schema";
 
 beforeAll(() => runMigrations());
 afterAll(() => {
-  resetRunQueue();
   closeDb();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -79,39 +77,16 @@ describe("executionsDao batch & projection queries", () => {
 });
 
 describe("execution routes concurrency & limit bounds", () => {
-  test("POST /api/jobs/:id/run returns 409 ConflictError when job is already in flight", async () => {
+  test("POST /api/jobs/:id/run returns 409 ConflictError when job is already queued or running", async () => {
     const job = jobsDao.create({ name: "Busy", reportType: "sign-in-anomalies", scheduleType: "preset", schedulePreset: "daily" });
-    let release!: (e: Execution) => void;
-    const inflight = enqueueRun(job, undefined, () => new Promise<Execution>((r) => { release = r; }));
+    // A run another process (the worker) already holds.
+    expect(enqueueJobRun(job.id, { trigger: "scheduled" })).not.toBeNull();
 
     const res = await runRoute.POST(new Request("http://t"), { params: Promise.resolve({ id: job.id }) });
     expect(res.status).toBe(409);
     const body = await res.json();
     expect(body.success).toBe(false);
     expect(body.error.code).toBe("ConflictError");
-
-    release({
-      id: "done",
-      jobId: job.id,
-      status: "success",
-      trigger: "manual",
-      deliveryStatus: "not_attempted",
-      startedAt: new Date().toISOString(),
-      endedAt: new Date().toISOString(),
-      recordsProcessed: 0,
-      graphApiLatencyMs: 1,
-      errorMessage: null,
-      outputHtml: null,
-      emailSent: false,
-      emailRecipients: null,
-      suppressionReason: null,
-      baselineSnapshot: null,
-      metricsSnapshot: null,
-      webhookDelivered: false,
-      webhookError: null,
-      createdAt: new Date().toISOString(),
-    });
-    await inflight;
   });
 
   test("GET /api/jobs/:id/executions clamps limit safely", async () => {

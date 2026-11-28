@@ -54,12 +54,14 @@ describe("database", () => {
         "logs",
         "maintenance_windows",
         "recipient_groups",
+        "run_queue",
         "settings",
         "template_versions",
         "templates",
         "users",
         "vault",
         "webhooks",
+        "worker_heartbeats",
       ].sort(),
     );
   });

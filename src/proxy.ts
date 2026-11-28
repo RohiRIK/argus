@@ -4,6 +4,10 @@ import { ROLE_LABEL, hasRole, requiredRole } from "@/lib/auth/roles";
 import { resolveApiToken } from "@/services/auth/api-tokens";
 import { resolveIdentity, type Identity } from "@/services/auth/identity";
 import { API_V1_PREFIX, OPENAPI_PATH, findApiOperation, hasApiPath } from "@/lib/openapi/operations";
+import { loadMasterKeyFile } from "@/config/master-key-file";
+
+// The gate reads ARGUS_MASTER_KEY from process.env, so load ARGUS_MASTER_KEY_FILE first.
+loadMasterKeyFile();
 
 /**
  * Operator access gate (plan H1) + role check. Every page and API route requires a

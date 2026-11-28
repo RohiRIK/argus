@@ -31,7 +31,6 @@ import {
 } from "@/services/graph/automation-client";
 import { resolveOrganizationName } from "@/lib/org-name";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
-import { withConcurrencyLimit } from "@/services/run-queue";
 import { getAutomation } from "./registry";
 import { renderAutomationRunHtml } from "./helpers";
 import { templatesDao } from "@/db/dao/templates";
@@ -60,10 +59,6 @@ export interface AutomationEngineDeps {
   ) => Promise<WebhookResult[]>;
 }
 
-// Per-policy overlap lock so scheduled + manual runs of the same automation policy never race.
-const g = globalThis as unknown as { __argusAutomationInFlight?: Set<string> };
-const inFlightPolicies: Set<string> = (g.__argusAutomationInFlight ??= new Set());
-
 /**
  * Defense-in-depth wrapper injected during `plan()`: guarantees a catalog plugin's
  * discovery phase can NEVER issue POST / PATCH / DELETE against Microsoft Graph.
@@ -81,22 +76,11 @@ function createReadOnlyPlanGuard(inner: AutomationGraphTransport): AutomationGra
   };
 }
 
-export async function enqueueAutomationRun(
-  policy: AutomationPolicy,
-  deps: AutomationEngineDeps = {},
-): Promise<{ ran: boolean; reason?: string; run?: AutomationRun }> {
-  if (inFlightPolicies.has(policy.id)) {
-    return { ran: false, reason: "already running" };
-  }
-  inFlightPolicies.add(policy.id);
-  try {
-    const run = await withConcurrencyLimit(() => runAutomationPolicy(policy, deps));
-    return { ran: true, run };
-  } finally {
-    inFlightPolicies.delete(policy.id);
-  }
-}
-
+/**
+ * Run one automation policy now, in this process. Production callers queue the
+ * run instead (enqueueAutomationRun in src/services/run-queue.ts), which adds
+ * the per-policy lock and the concurrency cap; the worker then calls this.
+ */
 export async function runAutomationPolicy(
   policy: AutomationPolicy,
   deps: AutomationEngineDeps = {},
