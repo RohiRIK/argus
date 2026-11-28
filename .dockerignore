@@ -28,3 +28,7 @@ playwright-report
 test-results
 .vscode
 .idea
+tests
+.claude
+.bun-version
+drizzle.config.ts

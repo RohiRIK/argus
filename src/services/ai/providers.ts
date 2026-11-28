@@ -43,6 +43,14 @@ export interface AiProviderInfo {
   modelSource: "list" | "deployment";
 }
 
+/**
+ * Default Ollama URL. Read on the server only (the settings page gets this list
+ * from the API). The image sets ARGUS_OLLAMA_URL to host.docker.internal,
+ * because localhost inside the container is the container itself.
+ */
+const OLLAMA_DEFAULT_URL =
+  (typeof process !== "undefined" ? process.env.ARGUS_OLLAMA_URL : undefined) || "http://localhost:11434/v1";
+
 export const AI_PROVIDERS: readonly AiProviderInfo[] = [
   {
     id: "anthropic",
@@ -190,8 +198,8 @@ export const AI_PROVIDERS: readonly AiProviderInfo[] = [
     apiKey: "optional",
     baseUrl: {
       label: "Server URL",
-      placeholder: "http://localhost:11434/v1",
-      defaultValue: "http://localhost:11434/v1",
+      placeholder: OLLAMA_DEFAULT_URL,
+      defaultValue: OLLAMA_DEFAULT_URL,
       required: true,
     },
     modelSource: "list",

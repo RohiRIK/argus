@@ -4,8 +4,23 @@ services:
     build: .
     container_name: argus-dev
     init: true
+    # Hardening: read-only root filesystem (only the data volume and two tmpfs
+    # mounts are writable), no Linux capabilities (the app listens on 8100, so it
+    # needs none), and limits so a runaway run can't take the host down.
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+      - /app/.next/cache:size=256m,uid=1000,gid=1000
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
+    mem_limit: ${ARGUS_MEM_LIMIT:-2g}
+    pids_limit: 512
+    # Lets Argus reach services on the Docker host, e.g. Ollama at
+    # http://host.docker.internal:11434/v1 (the default in Settings → AI).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       # HTTPS on all interfaces: the container makes its own certificate and every
       # page/API needs the operator access key. Set ARGUS_BIND=127.0.0.1 to keep
