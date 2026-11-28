@@ -19,6 +19,9 @@ const envSchema = z.object({
   ARGUS_BACKUP_DIR: z.string().optional(),
   // How many daily snapshots to keep (pre-migrate and manual snapshots keep 3 each).
   ARGUS_BACKUP_KEEP: z.coerce.number().int().min(1).max(365).default(7),
+  // Hosts on a private network that webhooks may still call (comma separated names
+  // or IPs), e.g. an internal n8n. Everything else private is refused (src/lib/outbound-url.ts).
+  ARGUS_ALLOWED_PRIVATE_HOSTS: z.string().optional(),
   // Max scheduled jobs allowed to run Graph queries simultaneously. Caps the
   // burst when many jobs share a fire time (e.g. all "daily" at 08:00) so the
   // tenant isn't throttled. Excess runs queue. See scheduler runQueue.

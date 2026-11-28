@@ -22,6 +22,7 @@ export const ACCESS_KEY_PREFIX = "argus_";
 
 const ACCESS_LABEL = "argus:access-key:v1";
 const SESSION_LABEL = "argus:session:v1";
+const SETUP_LABEL = "argus:setup-code:v1";
 const TOKEN_VERSION = "v2";
 /** Identity reported for requests authenticated with the machine access key. */
 export const API_KEY_USER = "api-key";
@@ -67,6 +68,28 @@ function assertMasterKey(masterKeyHex: string): void {
 export async function deriveAccessKey(masterKeyHex: string): Promise<string> {
   assertMasterKey(masterKeyHex);
   return ACCESS_KEY_PREFIX + toBase64Url(await hmac(hexToBytes(masterKeyHex), ACCESS_LABEL));
+}
+
+/**
+ * The one-time code that creating the first admin account requires (like Jupyter's
+ * token). Printed in the container log and by `bun run auth:setup-code`, so only
+ * someone with access to the host can claim a fresh install. Derived from the
+ * master key, so every process agrees on it and nothing is stored.
+ */
+export async function deriveSetupCode(masterKeyHex: string): Promise<string> {
+  assertMasterKey(masterKeyHex);
+  const hex = [...new Uint8Array(await hmac(hexToBytes(masterKeyHex), SETUP_LABEL))]
+    .slice(0, 8)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("")
+    .toUpperCase();
+  return hex.match(/.{4}/gu)!.join("-");
+}
+
+/** Compare a typed setup code, ignoring case, spaces and dashes. */
+export async function verifySetupCode(masterKeyHex: string, candidate: string): Promise<boolean> {
+  const norm = (s: string) => s.replace(/[\s-]/gu, "").toUpperCase();
+  return timingSafeEqual(norm(await deriveSetupCode(masterKeyHex)), norm(candidate));
 }
 
 async function sessionKey(masterKeyHex: string): Promise<Uint8Array> {

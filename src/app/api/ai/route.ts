@@ -4,6 +4,7 @@ import { AI_PROVIDER_IDS, AI_PROVIDERS } from "@/services/ai/providers";
 import { ok, fail } from "@/lib/api";
 import { parseBody } from "@/lib/validation";
 import { USER_HEADER } from "@/lib/auth/access";
+import { assertOutboundUrl } from "@/lib/outbound-url";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +28,7 @@ export async function GET() {
 export async function PUT(req: Request) {
   try {
     const body = await parseBody(req, saveSchema);
+    if (body.baseUrl) await assertOutboundUrl(body.baseUrl, "model-server", { field: "baseUrl" });
     aiConfigService.saveProvider(body, req.headers.get(USER_HEADER) ?? "unknown");
     return ok({ ...aiConfigService.view(), providers: AI_PROVIDERS });
   } catch (err) {

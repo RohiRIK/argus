@@ -9,6 +9,7 @@ import { setSessionCookie } from "@/lib/auth/session-cookie";
 import { verifyLogin } from "@/services/auth/accounts";
 import { auditDao } from "@/db/dao/audit";
 import type { User } from "@/db/schema";
+import { getClientIp } from "@/lib/request-origin";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
 
     let user: User;
     try {
-      user = await verifyLogin(username, password);
+      user = await verifyLogin(username, password, { ip: getClientIp(req) });
     } catch (err) {
       logger.warn("auth: rejected sign-in attempt");
       auditDao.record({ action: "auth.login", outcome: "error", detail: { username: username.trim().toLowerCase() } });

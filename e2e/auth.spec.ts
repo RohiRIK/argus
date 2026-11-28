@@ -26,6 +26,7 @@ test.describe("Operator sign-in", () => {
 
     // Fresh E2E database: no account yet → create-admin form.
     await expect(page.getByRole("heading", { name: "Create the admin account" })).toBeVisible();
+    await page.getByLabel("Setup code").fill(process.env.ARGUS_SETUP_CODE!);
     await page.getByLabel("Username").fill("e2e-admin");
     await page.getByLabel("Password", { exact: true }).fill("e2e password 123");
     await page.getByLabel("Confirm password").fill("e2e password 123");
