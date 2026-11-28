@@ -308,3 +308,9 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; word-bre
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Legal page */
+.legal h3 { font-size: 22px; margin-top: 48px; scroll-margin-top: 88px; }
+.legal ul { color: var(--muted); font-size: 18px; margin: 18px 0 0; padding-left: 22px; }
+.legal li { margin-top: 12px; }
+.legal strong { color: var(--bone); }
