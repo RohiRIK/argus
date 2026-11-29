@@ -47,6 +47,12 @@ export interface PlannedAutomationAction {
   beforeState: Record<string, unknown>;
   /** Report this finding without applying a change, even in Enforce. */
   reportOnly?: boolean;
+  /**
+   * The change cannot be undone by Argus (no rollbackPayload). Required on every planned
+   * tenant change without a rollbackPayload (automation contract); stored on the action row
+   * so the plan and the UI warn before Enforce.
+   */
+  irreversible?: boolean;
   /** Expected state after remediation (populated during plan for What-If preview, refined during apply). */
   plannedAfterState?: Record<string, unknown>;
   /** Optional declarative Graph mutation payload if `applyAction` wants metadata, or rollback spec. */

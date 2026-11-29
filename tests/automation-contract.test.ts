@@ -58,3 +58,24 @@ describe("automation plugin contract", () => {
     expect(errs).toMatch(/rollbackPayload/);
   });
 });
+
+describe("irreversible changes must be declared", () => {
+  const base = listAutomations()[0]!;
+  const planWith = (action: Record<string, unknown>) =>
+    ({ ...base, async plan() { return { evaluatedCount: 1, summary: "x", actions: [{ targetType: "user", targetId: "1", targetLabel: "u", actionType: "a", reason: "r", beforeState: {}, ...action }] }; } }) as unknown as AutomationDefinition;
+
+  test("a tenant change without rollbackPayload must set irreversible: true", async () => {
+    expect((await checkAutomationBehaviour(planWith({ rollbackPayload: null }))).join("\n")).toMatch(/irreversible/);
+    expect(await checkAutomationBehaviour(planWith({ rollbackPayload: null, irreversible: true }))).toEqual([]);
+  });
+
+  test("report-only findings and reversible changes need no flag", async () => {
+    expect(await checkAutomationBehaviour(planWith({ reportOnly: true }))).toEqual([]);
+    expect(await checkAutomationBehaviour(planWith({ rollbackPayload: { method: "POST", path: "/x", description: "undo" } }))).toEqual([]);
+  });
+
+  test("irreversible together with a rollbackPayload is contradictory", async () => {
+    const errs = await checkAutomationBehaviour(planWith({ irreversible: true, rollbackPayload: { method: "POST", path: "/x", description: "undo" } }));
+    expect(errs.join("\n")).toMatch(/irreversible/);
+  });
+});

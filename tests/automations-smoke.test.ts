@@ -12,6 +12,7 @@ const { closeDb } = await import("../src/db/client");
 const { automationPoliciesDao, automationActionsDao, automationRunsDao } = await import("../src/db/dao/automations");
 const { listAutomations, defaultParamsForAutomation, getAutomation } = await import("../src/services/automations/registry");
 const { runAutomationPolicy, rollbackAutomationAction } = await import("../src/services/automations/engine");
+const { checkPlannedActions } = await import("../src/services/automations/contract");
 import type { AutomationGraphTransport } from "../src/services/automations/types";
 
 beforeAll(() => runMigrations());
@@ -77,12 +78,21 @@ describe("automation smoke: every catalog automation through the real engine", (
       });
       const g = fakeGraph(FIXTURE);
 
+      // 0. Every planned tenant change is either reversible or explicitly declared irreversible.
+      const planned = await def.plan(fakeGraph(FIXTURE).transport, policy.params);
+      expect(checkPlannedActions(planned.actions)).toEqual([]);
+
       // 1. Audit: detects drift, never writes.
       const audit = await runAutomationPolicy(policy, { ...quietDeps, transport: g.transport });
       expect(audit.errorMessage ?? null).toBeNull();
       expect(audit.status).toBe("drift_detected");
       expect(audit.plannedCount).toBeGreaterThan(0);
       expect(g.writes).toEqual([]);
+      // The stored plan marks exactly the changes that have no rollback as irreversible.
+      for (const a of automationActionsDao.forRun(audit.id)) {
+        const p = planned.actions.find((x) => x.targetId === a.targetId && x.actionType === a.actionType && x.targetLabel === a.targetLabel)!;
+        expect(a.irreversible).toBe(!p.reportOnly && !p.rollbackPayload);
+      }
 
       // 2. Enforce: each planned item is applied or explicitly recorded as report-only.
       const enforce = await runAutomationPolicy(policy, { ...quietDeps, transport: g.transport, modeOverride: "enforce" });

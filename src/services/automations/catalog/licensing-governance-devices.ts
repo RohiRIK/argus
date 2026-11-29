@@ -597,6 +597,7 @@ export const expiredAppSecretHygieneAutomation: AutomationDefinition = {
             },
             plannedAfterState: { removedKeyId: cred.keyId },
             rollbackPayload: null,
+            irreversible: true,
             meta: { kind: "secret", appObjectId: app.id, keyId: cred.keyId },
           });
         }
@@ -873,6 +874,7 @@ export const staleDeviceHygieneAutomation: AutomationDefinition = {
               },
               plannedAfterState: { retired: true },
               rollbackPayload: null,
+              irreversible: true,
               meta: { stage: "intune" },
             });
           }

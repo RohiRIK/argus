@@ -557,6 +557,11 @@ function RunsTab({
                     <details key={a.id} className="rounded-md border border-border/50 bg-surface px-3 py-2">
                       <summary className="flex cursor-pointer flex-wrap items-center gap-2">
                         <Badge>{a.status.replace("_", " ")}</Badge>
+                        {a.irreversible && (
+                          <Badge className="border-danger/30 bg-danger/10 font-semibold uppercase tracking-wider text-danger" title="Argus cannot roll this change back" data-testid="action-irreversible">
+                            Irreversible
+                          </Badge>
+                        )}
                         <span className="font-medium text-fg">{a.targetLabel}</span>
                         <span className="text-fg-muted">
                           {a.actionType} · {a.reason}

@@ -1,4 +1,4 @@
-import type { AutomationDefinition, AutomationGraphTransport, AutomationParamField } from "./types";
+import type { AutomationDefinition, AutomationGraphTransport, AutomationParamField, PlannedAutomationAction } from "./types";
 import { listReports } from "@/services/reports/registry";
 
 /**
@@ -23,6 +23,10 @@ import { listReports } from "@/services/reports/registry";
  *  - plan() returns { evaluatedCount ≥ 0, summary, actions[] } on an empty tenant, and
  *    every planned action is well-formed (target, actionType, reason, beforeState;
  *    rollbackPayload, when present, names an HTTP method + Graph path).
+ *  - A planned tenant change (not reportOnly) without a rollbackPayload must declare
+ *    `irreversible: true`, so the plan and UI warn before Enforce; a rollbackPayload and
+ *    `irreversible` together are a contradiction. tests/automations-smoke.test.ts applies
+ *    this rule to every automation's plan against an unhealthy fake tenant.
  *  Enforce + rollback behaviour per automation is covered by tests/automations-smoke.test.ts.
  */
 
@@ -151,6 +155,29 @@ export function emptyTenantTransport(): { transport: AutomationGraphTransport; w
   return { transport, writes };
 }
 
+/** Shape and reversibility rules every planned action must meet. */
+export function checkPlannedActions(actions: PlannedAutomationAction[]): string[] {
+  const errors: string[] = [];
+  actions.forEach((a, i) => {
+    const at = `plan(): action[${i}]`;
+    for (const k of ["targetType", "targetId", "targetLabel", "actionType", "reason"] as const) {
+      if (typeof a[k] !== "string" || !a[k]) errors.push(`${at}.${k} must be a non-empty string`);
+    }
+    if (!a.beforeState || typeof a.beforeState !== "object") errors.push(`${at}.beforeState must be an object`);
+    const rb = a.rollbackPayload;
+    if (rb && (!["POST", "PATCH", "DELETE"].includes(rb.method) || !rb.path?.startsWith("/"))) {
+      errors.push(`${at}.rollbackPayload needs method POST|PATCH|DELETE and a Graph path`);
+    }
+    if (!a.reportOnly && !rb && a.irreversible !== true) {
+      errors.push(`${at} (${a.actionType}) changes the tenant without a rollbackPayload: add one or set irreversible: true`);
+    }
+    if (a.irreversible && (rb || a.reportOnly)) {
+      errors.push(`${at} (${a.actionType}) is marked irreversible but is report-only or has a rollbackPayload`);
+    }
+  });
+  return errors;
+}
+
 export async function checkAutomationBehaviour(def: AutomationDefinition): Promise<string[]> {
   const errors: string[] = [];
   const { transport, writes } = emptyTenantTransport();
@@ -160,19 +187,7 @@ export async function checkAutomationBehaviour(def: AutomationDefinition): Promi
     if (!Number.isInteger(result.evaluatedCount) || result.evaluatedCount < 0) errors.push("plan(): evaluatedCount must be an integer ≥ 0");
     if (typeof result.summary !== "string" || !result.summary.trim()) errors.push("plan(): summary must be a non-empty string");
     if (!Array.isArray(result.actions)) errors.push("plan(): actions must be an array");
-    else {
-      result.actions.forEach((a, i) => {
-        const at = `plan(): action[${i}]`;
-        for (const k of ["targetType", "targetId", "targetLabel", "actionType", "reason"] as const) {
-          if (typeof a[k] !== "string" || !a[k]) errors.push(`${at}.${k} must be a non-empty string`);
-        }
-        if (!a.beforeState || typeof a.beforeState !== "object") errors.push(`${at}.beforeState must be an object`);
-        const rb = a.rollbackPayload;
-        if (rb && (!["POST", "PATCH", "DELETE"].includes(rb.method) || !rb.path?.startsWith("/"))) {
-          errors.push(`${at}.rollbackPayload needs method POST|PATCH|DELETE and a Graph path`);
-        }
-      });
-    }
+    else errors.push(...checkPlannedActions(result.actions));
   } catch (err) {
     errors.push(`plan() threw on an empty tenant: ${err instanceof Error ? err.message : String(err)}`);
   }
