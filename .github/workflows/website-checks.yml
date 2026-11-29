@@ -1,0 +1,20 @@
+name: Website CI
+
+on:
+  pull_request:
+    branches: [website]
+  push:
+    branches: [website]
+
+permissions:
+  contents: read
+
+jobs:
+  website:
+    name: Website checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tools/check-site.py
