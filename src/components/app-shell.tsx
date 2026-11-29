@@ -242,7 +242,7 @@ function SidebarBody({
           </div>
         </div>
         <div className="mt-1 flex items-center gap-2">
-          <p className="font-mono text-[10px] text-sidebar-fg-muted/50">v{health.version}</p>
+          {health.version && <p className="font-mono text-[10px] text-sidebar-fg-muted/50">v{health.version}</p>}
           {health.env && health.env !== "production" && (
             <span
               data-testid="env-badge"
@@ -264,7 +264,7 @@ export function AppShell({ title, actions, children }: { title: string; actions?
   const [health, setHealth] = useState<ShellHealth>({
     label: "Checking…",
     dotClass: "bg-sidebar-fg-muted/40",
-    version: "0.4.0",
+    version: "",
   });
 
   useEffect(() => {
@@ -279,7 +279,7 @@ export function AppShell({ title, actions, children }: { title: string; actions?
           window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
           return;
         }
-        const ver = typeof d.version === "string" ? d.version : "0.4.0";
+        const ver = typeof d.version === "string" ? d.version : "";
         const env = typeof d.env === "string" ? d.env : "production";
         const authEnabled = d.auth?.mode === "access-key";
         if (d.status !== "healthy") {
