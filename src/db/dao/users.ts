@@ -9,6 +9,11 @@ export function normalizeUsername(raw: string): string {
   return raw.trim().toLowerCase();
 }
 
+/** Loose shape check: enough to tell an address from a plain username. */
+export function isEmailAddress(s: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(s);
+}
+
 /** Safe-to-show user fields (never the password hash). */
 export type UserSummary = Omit<User, "passwordHash">;
 
@@ -37,6 +42,7 @@ const summaryColumns = {
   invitedAt: users.invitedAt,
   mustChangePassword: users.mustChangePassword,
   sessionsRevokedAt: users.sessionsRevokedAt,
+  selfResetEnabled: users.selfResetEnabled,
 };
 
 export const usersDao = {
@@ -77,17 +83,21 @@ export const usersDao = {
   },
 
   create(username: string, passwordHash: string, opts: NewUserOptions = {}): User {
+    const name = normalizeUsername(username);
+    // `email` is the only address Argus mails. A password account named by an address gets it.
+    const isLocal = (opts.authSource ?? "local") === "local";
+    const email = opts.email ?? (isLocal && isEmailAddress(name) ? name : null);
     return getDb()
       .insert(users)
       .values({
         id: crypto.randomUUID(),
-        username: normalizeUsername(username),
+        username: name,
         passwordHash,
         role: opts.role ?? "admin",
         authSource: opts.authSource ?? "local",
         entraOid: opts.entraOid ?? null,
         displayName: opts.displayName ?? null,
-        email: opts.email ?? null,
+        email,
         invitedAt: opts.invitedAt ?? null,
         mustChangePassword: opts.mustChangePassword ?? false,
       })
@@ -97,7 +107,7 @@ export const usersDao = {
 
   update(
     id: string,
-    patch: Partial<Pick<User, "role" | "disabledAt" | "displayName" | "email" | "username" | "invitedAt" | "mustChangePassword">>,
+    patch: Partial<Pick<User, "role" | "disabledAt" | "displayName" | "email" | "username" | "invitedAt" | "mustChangePassword" | "selfResetEnabled">>,
   ): User | undefined {
     return getDb()
       .update(users)

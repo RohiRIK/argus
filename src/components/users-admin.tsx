@@ -17,6 +17,7 @@ interface UserRow {
   email: string | null;
   lastLoginAt: string | null;
   invitedAt: string | null;
+  selfResetEnabled: boolean;
 }
 
 type Notice = { tone: "ok" | "warn" | "error"; text: string } | null;
@@ -59,6 +60,9 @@ export function UsersAdmin() {
   const [notice, setNotice] = useState<Notice>(null);
   const [adding, setAdding] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+  const [editingEmail, setEditingEmail] = useState<string | null>(null);
+  // Whether Argus has a mailbox to send reset codes and one-time passwords from.
+  const [canMail, setCanMail] = useState(true);
 
   const load = useCallback(async () => {
     const r = await call("/api/users");
@@ -68,7 +72,11 @@ export function UsersAdmin() {
 
   const isAdmin = me?.role === "admin";
   useEffect(() => {
-    if (isAdmin) void load();
+    if (!isAdmin) return;
+    void load();
+    void call("/api/auth/providers").then((r) => {
+      if (r.ok) setCanMail(Boolean((r.data as { passwordReset?: boolean }).passwordReset));
+    });
   }, [isAdmin, load]);
 
   if (!me) return <p className="text-sm text-fg-muted">Loading…</p>;
@@ -114,6 +122,12 @@ export function UsersAdmin() {
           />
         )}
 
+        {!canMail && (
+          <p className="text-xs text-fg-muted" data-testid="users-no-sender">
+            No sender mailbox is set up (Settings → Integrations), so Argus can&apos;t email passwords or reset codes.
+          </p>
+        )}
+
         {notice && (
           <div
             role="status"
@@ -145,6 +159,7 @@ export function UsersAdmin() {
                 const self = u.username === me.username;
                 const status = statusOf(u);
                 const name = u.displayName ?? u.username;
+                const resetBlocked = !u.email ? "Add an email first" : !canMail ? "Set up a sender mailbox first" : null;
                 return (
                   <tr key={u.id} data-testid={`user-row-${u.username}`}>
                     <td className="px-3 py-2.5">
@@ -153,8 +168,53 @@ export function UsersAdmin() {
                         {self && <span className="ml-2 text-[11px] font-normal text-fg-muted">(you)</span>}
                       </div>
                       <div className="text-[11px] text-fg-muted">
-                        {u.email ?? u.username} · {u.authSource === "entra" ? "Microsoft" : "Password"}
+                        {u.email ?? (u.authSource === "entra" ? u.username : "No email")} ·{" "}
+                        {u.authSource === "entra" ? "Microsoft" : "Password"}
+                        {u.authSource === "local" && (
+                          <button
+                            type="button"
+                            className="ml-2 font-medium text-primary hover:underline"
+                            data-testid={`user-email-edit-${u.username}`}
+                            onClick={() => setEditingEmail(editingEmail === u.id ? null : u.id)}
+                          >
+                            {editingEmail === u.id ? "Cancel" : "Edit email"}
+                          </button>
+                        )}
                       </div>
+                      {editingEmail === u.id && (
+                        <EmailEditor
+                          current={u.email ?? ""}
+                          onSave={async (email) => {
+                            const r = await act(
+                              () => call(`/api/users/${u.id}`, { method: "PATCH", body: JSON.stringify({ email }) }),
+                              `Email of ${name} saved.`,
+                            );
+                            if (r.ok) setEditingEmail(null);
+                          }}
+                        />
+                      )}
+                      {u.authSource === "local" && (
+                        <label className="mt-1.5 flex items-center gap-2 text-[11px] text-fg">
+                          <input
+                            type="checkbox"
+                            className="h-3.5 w-3.5 accent-[hsl(var(--primary))]"
+                            data-testid={`user-self-reset-${u.username}`}
+                            checked={u.selfResetEnabled}
+                            onChange={(e) => {
+                              const on = e.target.checked;
+                              void act(
+                                () =>
+                                  call(`/api/users/${u.id}`, {
+                                    method: "PATCH",
+                                    body: JSON.stringify({ selfResetEnabled: on }),
+                                  }),
+                                `Self-service password reset turned ${on ? "on" : "off"} for ${name}.`,
+                              );
+                            }}
+                          />
+                          Allow self-service password reset
+                        </label>
+                      )}
                     </td>
                     <td className="px-3 py-2.5">
                       <Select
@@ -211,8 +271,10 @@ export function UsersAdmin() {
                         {u.authSource === "local" && (
                           <button
                             type="button"
-                            className="text-fg-muted hover:text-fg"
+                            className="text-fg-muted hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
                             data-testid={`user-reset-${u.username}`}
+                            disabled={Boolean(resetBlocked)}
+                            title={resetBlocked ?? "Email a one-time password"}
                             onClick={async () => {
                               const r = await call(`/api/users/${u.id}/password`, { method: "POST" });
                               setNotice(
@@ -289,6 +351,42 @@ export function UsersAdmin() {
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+/** Type an address, or pick the person in Entra ID to copy theirs. */
+function EmailEditor({ current, onSave }: { current: string; onSave: (email: string) => Promise<void> }) {
+  const [email, setEmail] = useState(current);
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<EntraPerson | null>(null);
+  return (
+    <form
+      className="mt-2 max-w-sm space-y-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void onSave(email);
+      }}
+    >
+      <div className="flex gap-2">
+        <Input type="email" aria-label="Email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Button size="sm" type="submit" variant="primary" data-testid="user-email-save">
+          Save
+        </Button>
+      </div>
+      {picking ? (
+        <EntraPersonPicker
+          value={picked}
+          onChange={(p) => {
+            setPicked(p);
+            if (p) setEmail(p.email);
+          }}
+        />
+      ) : (
+        <button type="button" className="text-[11px] font-medium text-primary hover:underline" onClick={() => setPicking(true)}>
+          Pick from Entra ID
+        </button>
+      )}
+    </form>
   );
 }
 

@@ -15,6 +15,7 @@ const schema = z.object({
   username: z.string().min(1).max(64),
   password: z.string().min(1).max(256),
   setupCode: z.string().trim().max(64).default(""),
+  email: z.string().trim().max(254).optional(),
 });
 
 /** GET /api/auth/setup — does Argus still need its first account? (public) */
@@ -35,10 +36,11 @@ export async function GET() {
  */
 export async function POST(req: Request) {
   try {
-    const { username, password, setupCode } = await parseBody(req, schema);
+    const { username, password, setupCode, email } = await parseBody(req, schema);
     const masterKeyHex = getEnv().ARGUS_MASTER_KEY;
     if (!masterKeyHex) throw new UnauthorizedError("Set ARGUS_MASTER_KEY before creating an account");
     const user = await createFirstUser(username, password, setupCode ?? "", {
+      email,
       masterKeyHex,
       ip: getClientIp(req),
     });

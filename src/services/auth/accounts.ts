@@ -1,4 +1,4 @@
-import { usersDao, normalizeUsername } from "@/db/dao/users";
+import { usersDao, normalizeUsername, isEmailAddress } from "@/db/dao/users";
 import type { User } from "@/db/schema";
 import { ConflictError, UnauthorizedError, ValidationError } from "@/lib/errors";
 import { deriveSetupCode, verifySetupCode } from "@/lib/auth/access";
@@ -88,7 +88,7 @@ export async function createFirstUser(
   username: string,
   password: string,
   setupCode: string,
-  opts: { masterKeyHex: string; ip?: string; now?: number },
+  opts: { masterKeyHex: string; email?: string; ip?: string; now?: number },
 ): Promise<User> {
   if (!setupStatus().needsSetup) throw new ConflictError("An account already exists — sign in instead");
   const now = opts.now ?? Date.now();
@@ -102,8 +102,12 @@ export async function createFirstUser(
   }
   const u = validateUsername(username);
   validatePassword(password);
+  const email = opts.email?.trim().toLowerCase() || undefined;
+  if (email && !isEmailAddress(email)) {
+    throw new ValidationError("Invalid email", { email: "Enter a valid email address" });
+  }
   clearKeys(keys);
-  return usersDao.create(u, await hashPassword(password), { role: "admin" });
+  return usersDao.create(u, await hashPassword(password), { role: "admin", email });
 }
 
 function limitFor(key: string): Limit {

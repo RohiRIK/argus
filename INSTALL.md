@@ -169,6 +169,11 @@ the sign-in page and a minimal `/api/health` (status only).
   addresses (`169.254.169.254`). To allow an internal receiver such as n8n, list its host in
   `ARGUS_ALLOWED_PRIVATE_HOSTS`. AI model servers (Ollama, LM Studio) may be on your LAN,
   but not on link-local addresses.
+- **Forgot password on the sign-in page:** for password users with an email whom an admin
+  allowed (**Users → Allow self-service password reset**, off by default). Needs a sender
+  mailbox (**Settings → Integrations**). Argus emails an 8-digit code (once, 10 minutes,
+  5 tries; 5 requests per hour per username, 20 per address), then asks for a new password.
+  Whoever controls that mailbox can reset the password. A restart cancels pending resets.
 - **Forgot the password:** on the host, set a new random password (it also creates the
   account if it doesn't exist):
 
@@ -318,7 +323,7 @@ audit log (`maintenance.backup`, `maintenance.retention`).
 | `/api/health` 500 `no such table: vault` | Run `bun run db:migrate && bun run db:seed` (the installer does this). |
 | `docker compose down` errors about `ARGUS_MASTER_KEY` | Export `ARGUS_MASTER_KEY` first (`export ARGUS_MASTER_KEY=$(grep ^ARGUS_MASTER_KEY= .env \| cut -d= -f2)`). |
 | Device Login blocked by Conditional Access | Switch to **Settings → Integrations → Advanced**, generate the local certificate, upload the public `.cer` with the `az CLI` / `PowerShell` snippet, and enter Client ID / Tenant ID manually. |
-| Forgot the password | `docker exec argus bun run auth:reset-password <username>` (local: `bun run auth:reset-password <username>`) prints a new password. |
+| Forgot the password | Use **Forgot password?** on the sign-in page if it is allowed for you; otherwise `docker exec argus bun run auth:reset-password <username>` (local: `bun run auth:reset-password <username>`) prints a new password. |
 | "Wrong setup code" on first run | Use the code from `docker logs argus` or `docker exec argus bun run auth:setup-code`. It changes if `ARGUS_MASTER_KEY` changes. |
 | "Too many failed attempts" | Wait the time shown, or sign in from another device; an admin can also reset the password. |
 | Webhook or AI URL "is not allowed" | The host is on a private or link-local address. For an internal webhook receiver, add it to `ARGUS_ALLOWED_PRIVATE_HOSTS`. |

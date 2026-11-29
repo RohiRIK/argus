@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { safeNextPath } from "@/lib/auth/access";
 import { ArgusMark } from "@/components/icons";
 import { Button, Card, CardContent, Input, Label } from "@/components/ui/primitives";
+import { ForgotPassword } from "./forgot-password";
 
 type Mode = "loading" | "login" | "setup";
 
@@ -26,6 +27,10 @@ export function LoginForm() {
   const [error, setError] = useState<string | null>(params.get("error"));
   const [busy, setBusy] = useState(false);
   const [microsoft, setMicrosoft] = useState(false);
+  const [canReset, setCanReset] = useState(false);
+  const [forgot, setForgot] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [email, setEmail] = useState("");
 
   useEffect(() => {
     void fetch("/api/auth/setup")
@@ -37,7 +42,10 @@ export function LoginForm() {
       .catch(() => setMode("login"));
     void fetch("/api/auth/providers")
       .then((r) => r.json())
-      .then((b) => setMicrosoft(Boolean(b.data?.microsoft)))
+      .then((b) => {
+        setMicrosoft(Boolean(b.data?.microsoft));
+        setCanReset(Boolean(b.data?.passwordReset));
+      })
       .catch(() => undefined);
   }, []);
 
@@ -53,7 +61,7 @@ export function LoginForm() {
       const res = await fetch(mode === "setup" ? "/api/auth/setup" : "/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(mode === "setup" ? { username, password, setupCode } : { username, password }),
+        body: JSON.stringify(mode === "setup" ? { username, password, setupCode, email } : { username, password }),
       });
       const body = (await res.json()) as ApiBody;
       if (!res.ok || !body.success) {
@@ -70,8 +78,10 @@ export function LoginForm() {
   }
 
   const isSetup = mode === "setup";
-  const title = isSetup ? "Create the admin account" : "Sign in to Argus";
-  const subtitle = isSetup
+  const title = forgot ? "Reset your password" : isSetup ? "Create the admin account" : "Sign in to Argus";
+  const subtitle = forgot
+    ? "We email you a code, then you choose a new password."
+    : isSetup
     ? "First run: choose the username and password you will sign in with."
     : microsoft
       ? "Use your Microsoft 365 account, or an Argus account."
@@ -88,7 +98,27 @@ export function LoginForm() {
           </div>
         </div>
 
+        {forgot ? (
+          <ForgotPassword
+            initialUsername={username}
+            minLength={minLen}
+            onClose={(done) => {
+              setForgot(false);
+              setNotice(done?.message ?? null);
+              if (done) {
+                setUsername(done.username);
+                setPassword("");
+              }
+              setError(null);
+            }}
+          />
+        ) : (
         <>
+          {notice && (
+            <p role="status" className="mb-4 rounded-lg border border-success/30 bg-success/5 px-3 py-2 text-xs text-success">
+              {notice}
+            </p>
+          )}
           {microsoft && !isSetup && (
             <div className="mb-5 space-y-4">
               <a
@@ -181,6 +211,23 @@ export function LoginForm() {
                 />
               </div>
             )}
+            {isSetup && (
+              <div>
+                <Label htmlFor="setup-email">Email (optional)</Label>
+                <Input
+                  id="setup-email"
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  aria-describedby="setup-email-hint"
+                />
+                <p id="setup-email-hint" className="mt-1.5 text-xs text-fg-muted">
+                  Where password reset codes go.
+                </p>
+              </div>
+            )}
             {error && (
               <p id="login-error" role="alert" className="text-xs text-danger">
                 {error}
@@ -189,7 +236,20 @@ export function LoginForm() {
             <Button type="submit" disabled={busy || mode === "loading" || !username || !password || (isSetup && !setupCode)}>
               {busy ? (isSetup ? "Creating…" : "Signing in…") : isSetup ? "Create account" : "Sign in"}
             </Button>
-            {!isSetup && mode === "login" && (
+            {!isSetup && mode === "login" && canReset && (
+              <button
+                type="button"
+                className="self-center text-xs font-medium text-primary hover:underline"
+                data-testid="forgot-password-link"
+                onClick={() => {
+                  setForgot(true);
+                  setNotice(null);
+                }}
+              >
+                Forgot password?
+              </button>
+            )}
+            {!isSetup && mode === "login" && !canReset && (
               <p className="text-[11px] text-fg-muted">
                 Forgot your password? On the host run{" "}
                 <code className="font-mono">docker exec argus bun run auth:reset-password &lt;username&gt;</code>.
@@ -197,6 +257,7 @@ export function LoginForm() {
             )}
           </form>
         </>
+        )}
       </CardContent>
     </Card>
   );

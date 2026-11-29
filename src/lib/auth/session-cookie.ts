@@ -26,3 +26,21 @@ export async function renewSessionCookie(res: NextResponse, req: Request, userna
   if (env.ARGUS_AUTH_MODE === "off" || !env.ARGUS_MASTER_KEY) return;
   await setSessionCookie(res, req, env.ARGUS_MASTER_KEY, username);
 }
+
+/** Holds the one-time password-reset ticket between "code accepted" and "new password". */
+const RESET_COOKIE = "argus_reset";
+
+export function setResetCookie(res: NextResponse, req: Request, ticket: string) {
+  res.cookies.set(RESET_COOKIE, ticket, {
+    httpOnly: true,
+    sameSite: "strict",
+    secure: getPublicOrigin(req).startsWith("https://"),
+    path: "/api/auth/forgot",
+    maxAge: ticket ? 10 * 60 : 0,
+  });
+}
+
+export function readResetCookie(req: Request): string {
+  const match = new RegExp(`(?:^|;\\s*)${RESET_COOKIE}=([^;]*)`, "u").exec(req.headers.get("cookie") ?? "");
+  return match?.[1] ?? "";
+}

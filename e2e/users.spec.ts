@@ -68,6 +68,49 @@ test.describe("Users & roles", () => {
     await ctx.close();
   });
 
+  test("an admin allows self-service reset; the user resets a forgotten password by emailed code", async ({
+    page,
+    browser,
+    baseURL,
+  }) => {
+    const email = "e2e-reset@example.com";
+    expect((await page.request.post("/api/users", { data: { source: "local", email, role: "viewer" } })).ok()).toBe(true);
+    await page.goto("/users");
+    const toggle = page.getByTestId(`user-self-reset-${email}`);
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect(page.getByTestId("users-notice")).toContainText("turned on");
+    await expect(toggle).toBeChecked();
+
+    const ctx = await browser.newContext({ baseURL, extraHTTPHeaders: {} });
+    const user = await ctx.newPage();
+    await user.goto("/login");
+    await user.getByTestId("forgot-password-link").click();
+    await user.getByLabel("Username").fill(email);
+    await user.getByRole("button", { name: "Email me a code" }).click();
+    // No password fields until the code is accepted.
+    await expect(user.getByLabel("Code from the email")).toBeVisible();
+    await expect(user.getByLabel("New password", { exact: true })).toHaveCount(0);
+    const codeFrom = () => /<strong>(\d{8})<\/strong>/.exec(lastMailTo(email).html)?.[1] ?? "";
+    await expect.poll(codeFrom).toMatch(/^\d{8}$/);
+    const code = codeFrom();
+    await user.getByLabel("Code from the email").fill(code === "00000000" ? "00000001" : "00000000");
+    await user.getByRole("button", { name: "Check code" }).click();
+    await expect(user.getByTestId("forgot-form").getByRole("alert")).toContainText("not right");
+    await user.getByLabel("Code from the email").fill(code);
+    await user.getByRole("button", { name: "Check code" }).click();
+    await user.getByLabel("New password", { exact: true }).fill("a freshly reset password");
+    await user.getByLabel("Confirm new password").fill("a freshly reset password");
+    await user.getByRole("button", { name: "Set new password" }).click();
+    await expect(user.getByText("Your password was changed.")).toBeVisible();
+    await user.getByLabel("Password", { exact: true }).fill("a freshly reset password");
+    await user.getByRole("button", { name: "Sign in" }).click();
+    // The one-time password flag is cleared: straight to the dashboard.
+    await expect(user).toHaveURL(/\/dashboard$/);
+    await expect.poll(() => lastMailTo(email).subject).toContain("password was changed");
+    await ctx.close();
+  });
+
   test("Add user offers Entra ID (invite) first, with password as the fallback", async ({ page }) => {
     await page.goto("/users");
     await page.getByTestId("user-add-toggle").click();

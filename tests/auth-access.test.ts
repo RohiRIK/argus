@@ -113,7 +113,7 @@ describe("isAuthenticated", () => {
 
 describe("paths", () => {
   test("public paths are only login, health and static assets", () => {
-    for (const p of ["/login", "/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/setup", "/_next/static/x.js"]) {
+    for (const p of ["/login", "/api/health", "/api/auth/login", "/api/auth/logout", "/api/auth/setup", "/api/auth/forgot", "/api/auth/forgot/verify", "/api/auth/forgot/reset", "/_next/static/x.js"]) {
       expect(isPublicPath(p)).toBe(true);
     }
     for (const p of ["/", "/dashboard", "/api/jobs", "/api/vault", "/api/healthz", "/login/x", "/api/backup", "/api/auth/password", "/api/auth/me"]) {

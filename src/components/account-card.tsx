@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Button, Card, CardContent, CardHeader, CardTitle } from "@/components/ui/primitives";
+import { Button, Card, CardContent, CardHeader, CardTitle, Input } from "@/components/ui/primitives";
 import { ROLE_DESCRIPTION, ROLE_LABEL } from "@/lib/auth/roles";
 import { useCurrentUser } from "@/lib/use-current-user";
 
@@ -72,6 +72,14 @@ export function AccountCard() {
               </Link>
             )}
           </dd>
+          {hasPassword && me && (
+            <>
+              <dt className="text-fg-muted">Email</dt>
+              <dd className="text-fg">
+                <OwnEmail current={me.email ?? null} />
+              </dd>
+            </>
+          )}
           {canSignOutOthers && (
             <>
               <dt className="text-fg-muted">Sessions</dt>
@@ -93,5 +101,87 @@ export function AccountCard() {
         </dl>
       </CardContent>
     </Card>
+  );
+}
+
+/** Your email (where password reset codes go). Changing it needs your current password. */
+function OwnEmail({ current }: { current: string | null }) {
+  const [saved, setSaved] = useState(current);
+  const [editing, setEditing] = useState(false);
+  const [email, setEmail] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/auth/email", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, currentPassword }),
+      });
+      const b = await res.json();
+      if (b.success) {
+        setSaved(b.data.email);
+        setEditing(false);
+        setCurrentPassword("");
+      } else {
+        const field = b.error?.fields ? (Object.values(b.error.fields)[0] as string) : undefined;
+        setError(field ?? b.error?.message ?? "Could not save the email");
+      }
+    } catch {
+      setError("Could not save the email");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!editing) {
+    return (
+      <>
+        <span data-testid="account-email">{saved ?? "Not set"}</span>
+        <button
+          type="button"
+          className="ml-3 text-xs font-medium text-primary hover:underline"
+          data-testid="account-email-edit"
+          onClick={() => {
+            setEmail(saved ?? "");
+            setEditing(true);
+          }}
+        >
+          Change email
+        </button>
+      </>
+    );
+  }
+  return (
+    <form onSubmit={save} className="flex max-w-xs flex-col gap-2">
+      <Input type="email" aria-label="New email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+      <Input
+        type="password"
+        aria-label="Current password"
+        placeholder="Current password"
+        autoComplete="current-password"
+        required
+        value={currentPassword}
+        onChange={(e) => setCurrentPassword(e.target.value)}
+      />
+      {error && (
+        <span role="alert" className="text-xs text-danger">
+          {error}
+        </span>
+      )}
+      <div className="flex gap-2">
+        <Button size="sm" type="submit" variant="primary" disabled={busy}>
+          Save email
+        </Button>
+        <Button size="sm" type="button" variant="secondary" onClick={() => setEditing(false)}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }

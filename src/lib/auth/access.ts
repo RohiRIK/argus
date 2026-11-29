@@ -277,6 +277,10 @@ export function isPublicPath(pathname: string): boolean {
     pathname === "/api/auth/login" ||
     pathname === "/api/auth/logout" ||
     pathname === "/api/auth/setup" ||
+    // Forgot password: each step proves itself (emailed code, then a one-time ticket cookie).
+    pathname === "/api/auth/forgot" ||
+    pathname === "/api/auth/forgot/verify" ||
+    pathname === "/api/auth/forgot/reset" ||
     pathname === "/api/auth/providers" ||
     pathname === "/api/auth/microsoft/start" ||
     pathname === "/api/auth/microsoft/callback" ||

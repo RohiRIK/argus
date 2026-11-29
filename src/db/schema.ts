@@ -322,6 +322,8 @@ export const users = sqliteTable("users", {
   mustChangePassword: integer("must_change_password", { mode: "boolean" }).notNull().default(false),
   // Sessions issued before this time are signed out (password change/reset, disable, "sign out everywhere").
   sessionsRevokedAt: text("sessions_revoked_at"),
+  // Admin opt-in: this password user may reset a forgotten password with an emailed code.
+  selfResetEnabled: integer("self_reset_enabled", { mode: "boolean" }).notNull().default(false),
 });
 
 export type User = typeof users.$inferSelect;
