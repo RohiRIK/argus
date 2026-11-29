@@ -17,13 +17,14 @@ const TABS = [
 export function SettingsNav() {
   const pathname = usePathname();
   return (
-    <nav className="mb-6 flex gap-6 border-b border-border/60">
+    <nav aria-label="Settings" className="mb-6 flex flex-wrap gap-x-4 border-b border-border/60 sm:gap-x-6">
       {TABS.map(({ href, label, icon: Icon, exact }) => {
         const active = exact ? pathname === href : pathname.startsWith(href);
         return (
           <Link
             key={href}
             href={href}
+            aria-current={active ? (pathname === href ? "page" : "location") : undefined}
             data-testid={`settings-tab-${href === "/settings" ? "general" : href.split("/").pop()}`}
             className={cn(
               "-mb-px flex items-center gap-2 border-b-2 px-1 py-2.5 text-sm font-medium transition-colors duration-200",

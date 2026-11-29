@@ -102,10 +102,10 @@ export function AgentsClient() {
             <div className="text-sm">
               <p className="font-semibold text-fg">AI investigations are turned off</p>
               <p className="mt-0.5 text-xs text-fg-muted">
-                An admin chooses a model provider and turns the feature on in Settings → AI.
+                An admin turns this on in the AI Agents integration after verifying a model provider.
               </p>
             </div>
-            <LinkButton href="/settings/ai" size="sm" data-testid="agents-enable-link">
+            <LinkButton href="/settings/integrations/ai-agents#ai-investigations" size="sm" data-testid="agents-enable-link">
               Open AI settings
             </LinkButton>
           </CardContent>

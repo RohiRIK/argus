@@ -29,8 +29,8 @@ interface RequiredResourceAccess {
 }
 
 /** Admin-consent URL that consents the app's declared permissions (D1 bootstrap). Pure. */
-export function adminConsentUrl(tenantId: string, clientId: string, redirectUri: string): string {
-  const params = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, state: "argus-consent" });
+export function adminConsentUrl(tenantId: string, clientId: string, redirectUri: string, state = "argus-consent"): string {
+  const params = new URLSearchParams({ client_id: clientId, redirect_uri: redirectUri, state });
   return `https://login.microsoftonline.com/${encodeURIComponent(tenantId)}/adminconsent?${params.toString()}`;
 }
 

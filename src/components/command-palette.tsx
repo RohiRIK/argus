@@ -58,7 +58,7 @@ export function CommandPalette() {
       { id: "nav-dashboard", label: "Dashboard", group: "Navigate", run: go("/dashboard") },
       { id: "nav-catalog", label: "Catalog", hint: "Reports & automations", group: "Navigate", run: go("/catalog") },
       { id: "nav-automations", label: "Automation policies", hint: "Guardrails & Remediation", group: "Navigate", run: go("/automations") },
-      { id: "nav-automations-settings", label: "Automation integration", hint: "Settings → Integrations", group: "Navigate", run: go("/settings/integrations") },
+      { id: "nav-automations-settings", label: "Automation integration", hint: "Settings → Integrations", group: "Navigate", run: go("/settings/integrations/automation") },
       { id: "nav-activity", label: "Activity", hint: "Runs, logs & events", group: "Navigate", run: go("/activity") },
       { id: "nav-logs", label: "Logs & events", group: "Navigate", run: go("/activity?tab=logs") },
       { id: "nav-templates", label: "Templates", group: "Navigate", run: go("/templates") },

@@ -3,21 +3,18 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Select, Skeleton } from "@/components/ui/primitives";
+import { AI_AGENTS_SETTINGS } from "@/lib/integration-settings";
+import { aiSettingsApi as api } from "@/lib/ai-settings-api";
 import { useCurrentUser } from "@/lib/use-current-user";
 import type { AiProviderId, AiProviderInfo } from "@/services/ai/providers";
 import type { ModelConnection } from "@/services/ai/connections";
 
-const DISCLAIMER = "https://argus.rohi-lab.org/disclaimer#ai";
-const AGENTS_SETUP = "/settings/integrations#integrations-section-agents";
-const FIRST_RUN = "/catalog?type=agent&firstRun=1";
 type Connection = ModelConnection & { hasKey: boolean; investigationCount: number };
 interface View {
-  enabled: boolean;
   noticeCurrent: boolean;
   providers: AiProviderInfo[];
   connections: Connection[];
   defaultId: string | null;
-  readiness: { model: boolean; agentsApp: "connected" | "disconnected" | "untested" | "error"; firstRun: boolean };
 }
 interface Draft {
   id?: string;
@@ -42,15 +39,6 @@ function destination(info: AiProviderInfo | undefined, baseUrl: string | null) {
   return info.endpoint ?? baseUrl ?? info.label;
 }
 
-async function api<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(path, body === undefined ? undefined : {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
-  });
-  const payload = await res.json().catch(() => null);
-  if (!res.ok || !payload?.success) throw new Error(payload?.error?.message ?? "Could not complete the request. Try again.");
-  return payload.data as T;
-}
-
 export default function AiSettingsPage() {
   const isAdmin = useCurrentUser()?.role === "admin";
   const [view, setView] = useState<View | null>(null);
@@ -58,7 +46,6 @@ export default function AiSettingsPage() {
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState("");
-  const [checked, setChecked] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [kind, setKind] = useState<Group>("hosted");
   const [options, setOptions] = useState<Option[]>([]);
@@ -96,11 +83,6 @@ export default function AiSettingsPage() {
   ) : <Skeleton className="h-80" />;
 
   const provider = view.providers.find((p) => p.id === draft?.provider);
-  const active = view.connections.find((c) => c.id === view.defaultId);
-  const appReady = view.readiness.agentsApp === "connected";
-  const ready = view.noticeCurrent && view.readiness.model && appReady;
-  const complete = ready && view.enabled && view.readiness.firstRun;
-  const appLabel = { connected: "Connected · Read-only", disconnected: "Not connected", untested: "Not verified", error: "Needs attention" }[view.readiness.agentsApp];
 
   async function connectionAction(action: "default" | "remove" | "test", connection: Connection) {
     await act(action, async () => {
@@ -116,63 +98,14 @@ export default function AiSettingsPage() {
     <div className="space-y-5" data-testid="ai-panel">
       <Card>
         <CardHeader>
-          <div>
-            <CardTitle>AI Investigations</CardTitle>
-            <p className="mt-1 text-xs text-fg-muted">{complete
-              ? `Ready · ${active?.name} · AI Agents app connected`
-              : "Review Microsoft 365 findings without changing your tenant."}</p>
-          </div>
-          <Badge data-testid="ai-enabled-badge">{view.enabled ? (ready ? "On" : "Needs attention") : "Off"}</Badge>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {!complete && (
-            <ol className="space-y-2 text-sm" data-testid="ai-readiness">
-              <li className="flex flex-wrap items-center justify-between gap-2"><span>1. Connect a model</span>
-                <Badge>{view.readiness.model ? "Verified" : active ? "Test required" : "Not configured"}</Badge></li>
-              <li className="flex flex-wrap items-center justify-between gap-2">
-                <span>2. AI Agents app <Badge>{appLabel}</Badge></span>
-                {!appReady && isAdmin && <Link href={AGENTS_SETUP} className="text-xs font-medium text-primary underline">Set up AI Agents app</Link>}
-              </li>
-              <li className="flex flex-wrap items-center justify-between gap-2">
-                <span>3. Run your first investigation</span>
-                {view.readiness.firstRun ? <Badge>Complete</Badge> : ready && view.enabled
-                  ? <Link href={FIRST_RUN} className="text-xs font-medium text-primary underline">Choose a built-in investigation</Link>
-                  : <Badge>{ready ? "Turn on investigations first" : "Waiting for both connections"}</Badge>}
-              </li>
-            </ol>
-          )}
-          <div className="flex flex-wrap items-center gap-3">
-            {isAdmin && (view.enabled || ready) && <Button size="sm" variant={view.enabled ? "secondary" : "primary"}
-              disabled={!!busy} data-testid={view.enabled ? "ai-disable" : "ai-enable"}
-              onClick={() => void act("toggle", async () => { await api("/api/ai/enable", { enabled: !view.enabled }); await refresh(); })}>
-              {busy === "toggle" ? "Saving…" : view.enabled ? "Turn off" : "Turn on AI investigations"}
-            </Button>}
-            {complete && <Link href="/agents" className="text-xs text-primary underline">Open Investigations</Link>}
-            <a href={DISCLAIMER} className="text-xs text-primary underline" target="_blank" rel="noreferrer" data-testid="ai-disclaimer-link">Data handling</a>
-          </div>
-        </CardContent>
-      </Card>
-
-      {!view.noticeCurrent && <section className="space-y-3 rounded-lg border border-warning/40 bg-warning/5 p-4" data-testid="ai-notice">
-        <h2 className="text-sm font-semibold">AI investigations are experimental</h2>
-        <p className="text-sm text-fg-muted">Investigations send selected Microsoft 365 data, such as users, sign-ins, devices and report results, to the model endpoint you configure. Review the provider’s data handling. Use an endpoint you control if tenant data must stay on your infrastructure.</p>
-        <p className="text-sm text-fg-muted">The AI Agents app can only read the tenant. Findings can be wrong. Suggested changes still require admin approval and the Audit → Enforce flow.</p>
-        {isAdmin ? <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} data-testid="ai-accept" /> I’ve read and accept this notice.</label>
-          <Button size="sm" disabled={!checked || !!busy} data-testid="ai-accept-submit"
-            onClick={() => void act("accept", async () => { await api("/api/ai/notice", {}); await refresh(); })}>Accept and continue</Button>
-        </div> : <p className="text-sm text-fg-muted">An admin must accept the notice before set-up.</p>}
-      </section>}
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Model connections</CardTitle>
+          <div><CardTitle>Model connections</CardTitle><Link href={AI_AGENTS_SETTINGS} className="mt-1 inline-block text-xs text-primary underline">Manage AI Agents</Link></div>
           {isAdmin && view.noticeCurrent && !draft && <Button size="sm" data-testid="ai-add-connection" onClick={() => open()}>Add connection</Button>}
         </CardHeader>
         <CardContent className="space-y-4">
           {error && <p role="alert" data-testid="ai-result" className="text-sm text-danger">{error}</p>}
           {feedback && <p role="status" className="text-sm text-success">{feedback}</p>}
-          {view.connections.length === 0 && <p className="text-sm text-fg-muted">{view.noticeCurrent ? "No models connected. Add a connection to get started." : "Accept the notice to add your first model connection."}</p>}
+          {!view.noticeCurrent && <p className="text-sm text-fg-muted">Before adding or editing connections, <Link href={`${AI_AGENTS_SETTINGS}#ai-investigations`} className="font-medium text-primary underline">review the data-sharing notice on the AI Agents page</Link>.</p>}
+          {view.noticeCurrent && view.connections.length === 0 && <p className="text-sm text-fg-muted">No models connected. Add a connection to get started.</p>}
           <ul className="divide-y divide-border/50">
             {view.connections.map((c) => (
               <li key={c.id} className="space-y-2 py-3" data-testid={`ai-connection-${c.id}`}>

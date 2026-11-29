@@ -1066,7 +1066,7 @@ export function CatalogClient({
               data-testid="catalog-automation-notice"
             >
               <span className="font-medium text-warning">Automations need the automation app.</span> Connect it once in{" "}
-              <Link href="/settings/integrations" className="font-medium text-primary hover:underline">
+              <Link href="/settings/integrations/reporting" className="font-medium text-primary hover:underline">
                 Settings → Integrations
               </Link>{" "}
               before setting any of them up.
@@ -1335,7 +1335,7 @@ export function CatalogClient({
                     Automations run through a separate write-capable Entra app, so your reporting app stays read-only.
                     You can set the policy up now; audit runs need the app.
                   </p>
-                  <Link href="/settings/integrations" className="mt-1 inline-block font-medium text-primary hover:underline">
+                  <Link href="/settings/integrations/reporting" className="mt-1 inline-block font-medium text-primary hover:underline">
                     Connect in Integrations →
                   </Link>
                 </div>
@@ -1378,7 +1378,7 @@ export function CatalogClient({
                     {selected.type === "automation" ? "Graph Permissions (write · automation app)" : "Read-Only Graph Permissions"}
                   </p>
                   {hasGap(selected) && (
-                    <Link href="/settings/integrations" className="text-[11px] font-medium text-primary hover:underline">
+                    <Link href="/settings/integrations/reporting" className="text-[11px] font-medium text-primary hover:underline">
                       Grant in Integrations →
                     </Link>
                   )}

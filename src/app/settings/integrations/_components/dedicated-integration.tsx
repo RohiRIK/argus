@@ -2,15 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { ConnectionPanel } from "./integration-layout";
+import { AiInvestigationSetup } from "./ai-investigation-setup";
 import {
-  IconAutomations,
-  IconSpark,
   IconEye,
   IconEyeOff,
-  IconMicrosoft365,
 } from "@/components/icons";
 import {
-  Badge,
   Button,
   Card,
   CardContent,
@@ -20,17 +18,13 @@ import {
   Segmented,
 } from "@/components/ui/primitives";
 
-/** The two dedicated Entra apps share this card; only the copy and ids differ. */
+/** Automation and AI Agents share the controls for their dedicated Entra apps. */
 const VARIANTS = {
   automation: {
     provider: "microsoft365-automation",
     prefix: "auto_",
     tid: "automation",
     name: "Automation",
-    title: "Microsoft 365 Automation",
-    badge: "Isolated Read-Write App",
-    blurb:
-      "Dedicated Entra ID Service Principal & X.509 keypair for active tenant guardrails. Keeps your Reporting app strictly read-only.",
     appName: "Argus M365 Automation",
     workspaceHref: "/automations",
     workspaceLabel: "Open Automations Workspace →",
@@ -40,10 +34,6 @@ const VARIANTS = {
     prefix: "agent_",
     tid: "agents",
     name: "AI Agents",
-    title: "Microsoft 365 AI Agents",
-    badge: "Isolated Read-Only App",
-    blurb:
-      "Dedicated Entra ID Service Principal for AI investigations, with read-only Graph scopes. Revoke it any time without touching reports or automations.",
     appName: "Argus M365 AI Agents",
     workspaceHref: "/settings/ai",
     workspaceLabel: "Open AI settings →",
@@ -104,12 +94,6 @@ interface AuditEntry {
   createdAt: string;
 }
 
-const STATUS_TONE: Record<ConnStatus, string> = {
-  connected: "bg-success/10 text-success border-success/20",
-  disconnected: "bg-warning/10 text-warning border-warning/20",
-  error: "bg-danger/10 text-danger border-danger/20",
-};
-
 const STEP_MARK: Record<DeployStep["status"], string> = {
   pending: "○",
   running: "◌",
@@ -124,17 +108,16 @@ const STEP_TONE: Record<DeployStep["status"], string> = {
   error: "text-danger",
 };
 
-export function AutomationIntegrationCard({
-  keyMissing,
-  variant = "automation",
-}: {
-  keyMissing: boolean;
-  variant?: DedicatedAppVariant;
-}) {
+export function DedicatedIntegration({
+  variant, consent,
+}: { variant: DedicatedAppVariant; consent: { ok: boolean; text: string } | null }) {
   const v = VARIANTS[variant];
   const PROVIDER = v.provider;
-  const [open, setOpen] = useState(true);
-  const [setupTab, setSetupTab] = useState<"quick" | "advanced">("quick");
+  const [keyMissing, setKeyMissing] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [failureReason, setFailureReason] = useState<string | null>(null);
+  const [replaceApp, setReplaceApp] = useState(false);
   const [scopeMode, setScopeMode] = useState<"all" | "active">("active");
   const [advAuthMode, setAdvAuthMode] = useState<"certificate" | "secret">("certificate");
 
@@ -190,7 +173,9 @@ export function AutomationIntegrationCard({
       fetch(`/api/integrations/${PROVIDER}/cert`).then((r) => r.json()),
       fetch(`/api/integrations/${PROVIDER}/audit`).then((r) => r.json()),
     ]);
+    if (!vaultRes.success || !intRes.success) throw new Error("Could not load connection details");
     if (vaultRes.success) {
+      setKeyMissing(!vaultRes.data.masterKeyPresent);
       const appState = vaultRes.data.apps?.[PROVIDER] as
         | { configured?: boolean; authMode?: "certificate" | "secret" | "none" }
         | undefined;
@@ -200,22 +185,30 @@ export function AutomationIntegrationCard({
       if (m === "secret") setAdvAuthMode("secret");
     }
     if (intRes.success) {
-      const rec = (intRes.data as Array<{ provider: string; status: ConnStatus; config?: typeof configInfo }>).find(
+      const rec = (intRes.data as Array<{ provider: string; status: ConnStatus; errorMessage?: string | null; config?: typeof configInfo }>).find(
         (i) => i.provider === PROVIDER,
       );
       if (rec) {
         setStatus(rec.status);
+        setFailureReason(rec.errorMessage ?? null);
         setConfigInfo(rec.config ?? {});
       }
     }
     if (certRes.success) setCertInfo(certRes.data);
     if (auditRes.success) setAuditLog(auditRes.data);
+    setReady(true);
   }, [PROVIDER]);
 
-  useEffect(() => {
-    void refreshState();
-    return () => clearTimeout(pollRef.current);
+  const refreshPage = useCallback(async () => {
+    setLoadError(false);
+    try { await refreshState(); }
+    catch { setLoadError(true); }
   }, [refreshState]);
+
+  useEffect(() => {
+    void refreshPage();
+    return () => clearTimeout(pollRef.current);
+  }, [refreshPage]);
 
   useEffect(() => {
     if (!deploySession) return;
@@ -280,8 +273,10 @@ export function AutomationIntegrationCard({
           missingCount: d.steps?.permissions?.missing?.length ?? 0,
           message: d.steps?.auth?.error ?? d.steps?.permissions?.error ?? d.steps?.permissions?.note,
         });
-        await refreshState();
+        await refreshPage();
       }
+    } catch {
+      setTestResult({ ok: false, message: "Could not complete the connection test. Try again." });
     } finally {
       setTesting(false);
     }
@@ -378,49 +373,30 @@ export function AutomationIntegrationCard({
     }
   }
 
-  const isConnected = status === "connected" && configured;
   const grantedCount = configInfo.grantedScopes?.length ?? 0;
 
   return (
-    <Card data-testid={`${v.tid}-integration-card`}>
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        data-testid={`vendor-${PROVIDER}`}
-        className="flex w-full items-center justify-between px-5 py-4 text-left transition-colors hover:bg-surface-2/30"
-      >
-        <div className="flex items-center gap-3">
-          <span className={`text-fg-muted transition-transform ${open ? "rotate-90" : ""}`}>›</span>
-          <div className="relative flex h-6 w-6 items-center justify-center">
-            <IconMicrosoft365 className="h-5 w-5 shrink-0" />
-            <span className="absolute -right-1 -bottom-1 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-surface bg-primary text-primary-fg">
-              {variant === "agents" ? <IconSpark className="h-2.5 w-2.5" /> : <IconAutomations className="h-2.5 w-2.5" />}
-            </span>
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-semibold text-fg">{v.title}</span>
-              <Badge className="border-primary/30 bg-primary/10 text-primary">{v.badge}</Badge>
-              {configInfo.tenantDisplayName && (
-                <span className="text-xs text-fg-muted">
-                  {configInfo.tenantDisplayName}
-                  {configInfo.primaryDomain ? ` (${configInfo.primaryDomain})` : ""}
-                </span>
-              )}
-            </div>
-            <p className="mt-0.5 text-xs text-fg-muted">{v.blurb}</p>
-          </div>
-        </div>
-        <span
-          className={`rounded-md border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${STATUS_TONE[status]}`}
-          data-testid={`m365-${v.tid}-status`}
-        >
-          {status}
-        </span>
-      </button>
-
-      {open && (
-        <CardContent className="divide-y divide-border/50 border-t border-border/50 p-0">
+    <>
+      <ConnectionPanel configured={configured} health={status} ready={ready} reason={failureReason}
+        testId={`m365-${v.tid}-status`}
+        actions={configured && <Button type="button" variant="outline" size="sm" disabled={testing}
+          onClick={() => void runConnectionTest()}>{testing ? "Testing…" : "Test Connection"}</Button>}>
+        {loadError && <p role="alert" className="text-xs text-danger">Could not load connection details.{" "}
+          <button type="button" className="underline" onClick={() => void refreshPage()}>Retry</button>
+        </p>}
+        {keyMissing && <p role="alert" className="text-xs text-danger">ARGUS_MASTER_KEY is not set. Credentials cannot be encrypted.</p>}
+        {consent && !testResult && <p role={consent.ok ? "status" : "alert"}
+          data-testid="dedicated-consent-result" className={consent.ok ? "text-xs text-fg-muted" : "break-words text-xs text-danger"}>
+          {consent.ok ? consent.text : `Admin consent was not granted: ${consent.text}`}
+        </p>}
+        {testResult && <p role="status" className={testResult.ok ? "text-xs text-success" : "text-xs text-warning"}>
+          {testResult.ok
+            ? testResult.message ?? `${v.name} connection verified · ${testResult.grantedCount ?? 0} scopes granted`
+            : testResult.message ?? `Missing ${testResult.missingCount ?? 0} scope(s)`}
+        </p>}
+      </ConnectionPanel>
+      <Card data-testid={`${v.tid}-integration-card`}>
+        <CardContent className="divide-y divide-border/50 p-0">
           {/* Delivery is shared with reports: no separate sender / recipients for automations. */}
           {variant === "automation" && (
           <p className="px-5 py-3 text-xs text-fg-muted" data-testid="automation-shared-delivery">
@@ -435,49 +411,24 @@ export function AutomationIntegrationCard({
             </Link>
           </p>
           )}
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-2/20 px-5 py-3">
-            <p className="text-xs text-fg-muted">
-              {setupTab === "quick"
-                ? `Provision a dedicated '${v.appName}' App Registration via Device Code.`
-                : "Manually bind an Entra App Registration and X.509 certificate or secret."}
-            </p>
-            <Segmented<"quick" | "advanced">
-              testIdPrefix={variant === "automation" ? "auto-" : "agents-"}
-              value={setupTab}
-              onChange={setSetupTab}
-              options={[
-                { value: "quick", label: "Quick Setup" },
-                { value: "advanced", label: "Advanced" },
-              ]}
-            />
-          </div>
-
-          {setupTab === "quick" ? (
             <div className="space-y-4 p-5">
-              {isConnected && !deploySession ? (
+              <h3 className="text-sm font-semibold text-fg">{configured ? "Manage connection" : "Set up connection"}</h3>
+              {configured && !deploySession ? (
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <p className="text-sm font-semibold text-fg">
-                        {configInfo.appDisplayName ?? v.appName} Connected
+                        {configInfo.appDisplayName ?? v.appName}
                       </p>
                       <p className="mt-0.5 text-xs text-fg-muted">
                         {authMode === "certificate"
                           ? `X.509 Certificate${certInfo?.expiresAt ? ` · exp ${certInfo.expiresAt.slice(0, 10)}` : ""}`
                           : "Client Secret"}
+                        {configInfo.tenantDisplayName ? ` · ${configInfo.tenantDisplayName}` : ""}
                         {grantedCount > 0 ? ` · ${grantedCount} Graph scopes granted` : ""}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={testing}
-                        onClick={() => void runConnectionTest()}
-                      >
-                        {testing ? "Testing…" : "Test Connection"}
-                      </Button>
                       {(configInfo.missingScopes?.length ?? 0) > 0 && (
                         <Button
                           type="button"
@@ -489,15 +440,7 @@ export function AutomationIntegrationCard({
                           {granting ? "Granting…" : `Grant Missing (${configInfo.missingScopes?.length})`}
                         </Button>
                       )}
-                      <Button
-                        type="button"
-                        variant="primary"
-                        size="sm"
-                        disabled={deployBusy || keyMissing}
-                        onClick={() => void startDeploy("create")}
-                      >
-                        Re-deploy {v.name} App
-                      </Button>
+
                     </div>
                   </div>
 
@@ -507,7 +450,7 @@ export function AutomationIntegrationCard({
                     </LinkButton>
                   </div>
                 </div>
-              ) : !deploySession ? (
+              ) : ready && !deploySession ? (
                 <div className="space-y-4">
                   {variant === "agents" ? (
                     <p className="rounded-lg border border-border/60 bg-surface-2/30 p-3.5 text-xs text-fg-muted" data-testid="agents-scope-note">
@@ -563,16 +506,7 @@ export function AutomationIntegrationCard({
                     >
                       {deployBusy ? "Starting…" : `Deploy ${v.name} App to Entra ID`}
                     </Button>
-                    {configured && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={testing}
-                        onClick={() => void runConnectionTest()}
-                      >
-                        {testing ? "Testing…" : "Test Existing Credentials"}
-                      </Button>
-                    )}
+
                   </div>
                 </div>
               ) : null}
@@ -653,21 +587,34 @@ export function AutomationIntegrationCard({
                 </div>
               )}
 
-              {testResult && (
-                <div
-                  className={`rounded-lg border p-3 text-xs ${
-                    testResult.ok ? "border-success/25 bg-success/5" : "border-warning/30 bg-warning/5"
-                  }`}
-                >
-                  <p className={testResult.ok ? "font-medium text-success" : "font-medium text-warning"}>
-                    {testResult.ok
-                      ? `✓ ${v.name} Entra Auth Verified (${testResult.latencyMs ?? 0} ms) · ${testResult.grantedCount ?? 0} scopes granted`
-                      : `! ${testResult.message ?? `Missing ${testResult.missingCount ?? 0} scope(s)`}`}
-                  </p>
-                </div>
-              )}
             </div>
-          ) : (
+        </CardContent>
+      </Card>
+      {variant === "agents" && <AiInvestigationSetup refreshKey={`${ready}:${configured}:${status}`} />}
+      {configured && <Card><details>
+        <summary className="cursor-pointer px-5 py-4 text-sm font-semibold text-fg">Permissions</summary>
+        <div className="space-y-2 border-t border-border/50 px-5 py-4 text-xs text-fg-muted">
+          <p>{variant === "agents"
+            ? "The AI Agents app only requests Microsoft Graph read permissions."
+            : "This app uses separate Microsoft Graph permissions for your configured automations."}</p>
+          <p>{grantedCount ? `${grantedCount} Graph scopes last verified.` : "Run a connection test to verify the granted scopes."}</p>
+          {!!configInfo.missingScopes?.length && <p className="break-words text-warning">Missing: {configInfo.missingScopes.join(", ")}</p>}
+        </div>
+      </details></Card>}
+      <Card>
+        <details>
+          <summary data-testid={`${variant === "automation" ? "auto" : "agents"}-seg-advanced`} className="cursor-pointer px-5 py-4 text-sm font-semibold text-fg">Advanced settings</summary>
+          {configured && <div className="space-y-2 border-t border-border/50 px-5 py-3">
+            {!replaceApp ? <Button variant="outline" size="sm" onClick={() => setReplaceApp(true)}>Replace app…</Button> : <>
+              <p className="text-xs text-warning">This creates a new Entra app and replaces the connection when setup finishes.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" disabled={deployBusy || keyMissing || Boolean(deploySession && ["awaiting_login", "running"].includes(deploySession.phase))}
+                  onClick={() => { void startDeploy("create"); setReplaceApp(false); window.scrollTo(0, 0); }}>Start replacement</Button>
+                <Button variant="ghost" size="sm" onClick={() => setReplaceApp(false)}>Cancel</Button>
+              </div>
+            </>}
+          </div>}
+          <CardContent className="border-t border-border/50 p-0">
             <div className="space-y-5 p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -805,15 +752,6 @@ export function AutomationIntegrationCard({
                 >
                   Open Entra Admin Consent ↗
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={testing}
-                  onClick={() => void runConnectionTest()}
-                >
-                  {testing ? "Testing…" : "Test Connection"}
-                </Button>
               </div>
               {credMsg && (
                 <p className={`text-xs ${credMsg.startsWith("Error:") ? "text-danger" : "text-success"}`}>
@@ -837,9 +775,9 @@ export function AutomationIntegrationCard({
                 </div>
               )}
             </div>
-          )}
-        </CardContent>
-      )}
-    </Card>
+          </CardContent>
+        </details>
+      </Card>
+    </>
   );
 }
