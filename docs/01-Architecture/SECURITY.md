@@ -1,328 +1,74 @@
-# Security Architecture
+# Security
 
-> **Purpose:** Credential management, authentication, authorization, and audit
-> **Location:** `src/services/vault/`, `src/services/graph/auth.ts`, `src/services/graph/permissions-grant.ts`
-
----
-
-## Overview
-
-Argus's security model:
-
-1. **One secret:** `ARGUS_MASTER_KEY` (env var; `install.sh` writes it to `.env`)
-2. **Encrypted vault:** All other credentials stored AES-256-GCM
-3. **App-only permissions:** No user interaction for day-to-day operations
-4. **Scopable mailbox:** Exchange Online RBAC for Applications can limit `Mail.Send` to one mailbox
-5. **Audit trail:** Permission grants logged
+> **Where:** `src/proxy.ts` (gate), `src/lib/auth/` (roles, sessions), `src/services/auth/` (accounts,
+> Microsoft sign-in, API tokens, password reset), `src/services/vault/` (encryption),
+> `src/lib/outbound-url.ts` (SSRF guard)
 
 ---
 
-## Master Key
+## Summary
 
-### Source
-
-`ARGUS_MASTER_KEY` environment variable (64 hex chars = 32 bytes).
-
-### Storage
-
-Read from the process environment. `install.sh` writes it to `.env` — keep that file private and backed up. Argus itself never:
-- Writes it anywhere else
-- Logged
-- Sent in API responses
-- Stored in database
-
-### Usage
-
-Decrypts vault credentials on demand. If lost, stored credentials are irrecoverable.
-
-### Generation
-
-```bash
-openssl rand -hex 32
-```
+1. **One secret outside the database:** `ARGUS_MASTER_KEY` (or a file via `ARGUS_MASTER_KEY_FILE`).
+   Every other credential is encrypted in the vault.
+2. **Everyone signs in.** Password or Microsoft accounts with a role (admin, operator, viewer);
+   scripts use an API token on `/api/v1`.
+3. **Three Entra apps with separate permissions:** reporting (read + `Mail.Send`), automation
+   (read-write, used only by automations), AI agents (read-only).
+4. **Tenant changes are guarded.** Automations start in Audit, Enforce is admin-only, every change
+   is journalled with its rollback, and changes without a rollback are labelled irreversible.
+5. **Audit log:** sign-ins, user changes, grants, deploys, enforce runs and rollbacks.
 
 ---
 
-## Encrypted Vault
+## Master key
 
-### Architecture
+- 64 hex characters (32 bytes): `openssl rand -hex 32`. `install.sh` writes it to `.env`.
+- `ARGUS_MASTER_KEY_FILE` reads it from a file instead (Docker or Compose secrets), so it does not
+  show in `docker inspect`. Setting both variables is an error. The file is not passed on to
+  `next start`'s environment; that process reads the file itself.
+- It is never written to the database, logged or returned by the API.
+- It encrypts the vault and derives the session-signing key, the machine key, the setup code, the
+  TLS key encryption and the default backup encryption key. **If it is lost, stored credentials
+  and encrypted backups cannot be recovered.** Rotating it ends every session.
 
-```
-User enters credential in UI
-   │
-   ▼
-API validates input
-   │
-   ▼
-Vault encrypts with AES-256-GCM
-   │
-   ├── Key: ARGUS_MASTER_KEY (memory only)
-   ├── Per-value: unique IV + auth tag
-   └── Stored in vault table (encrypted)
-```
+## Vault
 
-### Encryption
-
-- **Algorithm:** AES-256-GCM
-- **Key:** 256-bit from `ARGUS_MASTER_KEY`
-- **Per-value:** Unique IV (12 bytes) + auth tag (16 bytes)
-- **Encoding:** Base64 for storage
-
-### Vault Keys
-
-| Key | Purpose | Masked In UI |
-|-----|---------|--------------|
-| `tenantId` | Entra ID tenant | Partial (`xxx•••xxx`) |
-| `clientId` | Entra ID app | Partial (`xxx•••xxx`) |
-| `clientSecret` | Entra ID secret | Full (`••••••••`) |
-| `mailbox` | Shared mailbox email | Partial (`xxx•••xxx`) |
-
-### API Safety
-
-- `vaultService.list()` returns masked values only
-- `vaultService.get()` requires explicit key (not exposed in listings)
-- Client secret never revealed in any response
+- AES-256-GCM, a fresh 12-byte IV and a 16-byte auth tag per value.
+- Holds Entra app secrets and private keys (per app), AI provider API keys, remote-backup
+  credentials and the TLS key.
+- The API never returns a value; settings pages show only whether a credential is set.
+  Changing an app's credentials clears its cached token.
 
 ---
 
-## Microsoft Graph Authentication
+## Microsoft 365 access
 
-### Flow
+| App | Permissions | Notes |
+|---|---|---|
+| Reporting | the read scopes of the 26 reports, plus `Mail.Send` | `Group.ReadWrite.All` is added only when an admin opts in to managing Entra recipient groups |
+| Automation | the read and write scopes of the 19 automations | used only by automation runs; a new app gets every catalog scope, an upgrade adds the active policies' scopes |
+| AI Agents | read scopes only | a scope that writes (`ReadWrite`, `Send`, `Manage`) is never requested |
 
-**Client Credentials** (app-only, daemon flow):
-1. Acquire token from Entra ID using client ID + secret
-2. Token cached until expiry (automatic refresh)
-3. Used for all Graph API calls
+All three authenticate app-only (client credentials) with a certificate (`RS256` client assertion)
+or a client secret; tokens are cached in memory per app. The exact list for each app is on its
+settings page and at `GET /api/integrations/{provider}/required-permissions`.
 
-### Token Acquisition
+`Mail.Send` as an application permission can send as any mailbox in the tenant unless you restrict
+it in Exchange Online (an application access policy or RBAC for Applications). Argus does not apply
+that restriction for you.
 
-```typescript
-// src/services/graph/auth.ts
-acquireToken() → string  // Returns access token
-```
-
-- OAuth 2.0 client credentials flow (certificate `client_assertion` or client secret) over `fetch`; no MSAL dependency
-- Caches token in memory
-- Refreshes automatically before expiry
-
----
-
-## Graph Permissions
-
-### Capabilities (H2)
-
-Argus requests three independent capabilities (`src/services/graph/capabilities.ts`),
-and Test Connection reports readiness for each:
-
-| Capability | Scopes | Default |
-|------------|--------|---------|
-| Read reports | Union of every report's `requiredPermissions` | Always requested |
-| Send email | `Mail.Send`, used only from the **effective sender** (Settings From address, else the vault mailbox) | Always requested |
-| Manage Entra groups | `Group.ReadWrite.All` | **Off.** Opt in under Settings → Integrations |
-
-With "Manage Entra groups" off, Argus does not request `Group.ReadWrite.All` (app
-permission or the Quick Setup sign-in scope), Quick Setup and "Create standard groups"
-create local recipient groups only, and creating Entra groups or changing their members
-is refused with a clear message. Linking an existing Entra group (read) still works.
-Turning the option off does not revoke a grant already given; remove it in Entra.
-The executor, test-send and Test Connection all use the same `effectiveSender()`.
-
-### Required Permissions (13)
-
-| Permission | Purpose |
-|-----------|---------|
-| `AuditLog.Read.All` | Sign-ins, directory audits |
-| `IdentityRiskyUser.Read.All` | Risky users report |
-| `UserAuthenticationMethod.Read.All` | MFA registration |
-| `Organization.Read.All` | License utilization |
-| `Application.Read.All` | App secrets expiry |
-| `SecurityEvents.Read.All` | Security alerts |
-| `DeviceManagementManagedDevices.Read.All` | Device compliance |
-| `User.Read.All` | Inactive users |
-| `Directory.Read.All` | Provisioning logs |
-| `IdentityRiskyServicePrincipal.Read.All` | Risky service principals |
-| `IdentityRiskEvent.Read.All` | Risk detection events |
-| `Reports.Read.All` | CSV usage reports |
-| `Mail.Send` | Send report emails |
-
-### Automation App (separate, read-write)
-
-Automations never use the reporting app. The `microsoft365-automation` integration has its own
-Entra app, `auto_*` vault keys and token cache. Its consent list is derived from the
-`requiredPermissions` of the catalog automations (all, or only those with active policies),
-e.g. `User.ReadWrite.All`, `Policy.ReadWrite.ConditionalAccess`, `GroupMember.ReadWrite.All`,
-`Group.Create` (one-click group provisioning — needs admin re-consent when first added).
-Guards: `plan()` cannot write, every policy starts in Audit, `maxActionsPerRun` caps blast
-radius, lockout guards (break-glass, last Global Admin), rollback payload per reversible change.
-
-### Permission Grant Flow
-
-Two-step authorization:
-
-**Step 1: Authorize (OAuth consent)**
-- User signs in as Global Admin
-- Consents to bootstrap scopes:
-  - `Application.ReadWrite.All`
-  - `AppRoleAssignment.ReadWrite.All`
-  - `offline_access`, `openid`
-- Returns to Argus with delegated token
-
-**Step 2: Grant (programmatic)**
-- Argus uses bootstrap scopes to:
-  1. Declare the 13 application permissions in app manifest
-  2. Grant admin consent for each
-- Delegated token discarded after use
-
-### Read-Only Mode
-
-When mailbox permissions are missing:
-- Data can still be fetched
-- Emails are skipped (not sent)
-- Execution marked as `warning` (not `failed`)
-- UI shows remediation instructions
+One-click setup uses a device-code sign-in by a Global Administrator to create the app, upload the
+certificate and grant the permissions. Argus does not keep that sign-in.
 
 ---
 
-## Exchange Online RBAC
+## Access gate
 
-### Purpose
-
-Restrict the app to send email from a single shared mailbox only.
-
-### Setup
-
-```powershell
-# Create management scope
-New-ManagementScope -Name "ArgusScope" `
-  -RecipientRestrictionFilter "PrimarySmtpAddress -eq 'argus@tenant.com'"
-
-# Assign role
-New-ManagementRoleAssignment -Name "ArgusSendMail" `
-  -Role ApplicationImpersonation `
-  -App <ClientId> `
-  -CustomRecipientWriteScope "ArgusScope"
-```
-
-### Validation
-
-- Checked at startup
-- Status stored in `settings.permissionStatus`
-- UI shows `Test Connection` result
-- Re-validate button for manual re-check
-
----
-
-## Webhook Security
-
-### Per-Endpoint
-
-- Optional signing secret
-- Custom payload template
-- Delivery status tracking
-- Retry: 3 attempts with exponential backoff
-
-### Payload
-
-Includes:
-- Execution ID, job ID, job name
-- Suppression reason
-- Timestamp, records processed
-- Full HTML report (optional)
-- Graph API latency metadata
-
----
-
-## Audit Trail
-
-### Permission Grants
-
-Logged in `audit` table:
-- Action (e.g., `permission_grant`)
-- Provider (e.g., `microsoft365`)
-- Outcome (`success` | `partial` | `error`)
-- Detail (JSON with operation details)
-- Timestamp
-
-### Execution History
-
-All executions logged:
-- Status, timestamps, records processed
-- Email sent/recipients
-- Webhook delivery status
-- Error messages (if failed)
-- Baseline snapshots
-
----
-
-## Security Constraints
-
-### Never
-
-- Store secrets in `.env` beyond `ARGUS_MASTER_KEY`
-- Expose stack traces to clients
-- Log credentials or tokens
-- Send credentials in API responses
-- Use broad `Mail.Send` permission
-
-### Always
-
-- Encrypt credentials at rest (AES-256-GCM)
-- Mask sensitive values in UI
-- Use typed errors (never raw Error)
-- Validate inputs (Zod schemas)
-- Audit permission changes
-
----
-
-## Deployment Security
-
-### Docker
-
-- Only `ARGUS_MASTER_KEY` as env var
-- SQLite volume for persistence
-- No secrets in docker-compose.yml
-- HTTPS only: the container generates a self-signed certificate (key encrypted with the
-  master key in `/app/data/tls/`) or uses `ARGUS_TLS_CERT_FILE`/`ARGUS_TLS_KEY_FILE`;
-  Next.js listens on `127.0.0.1:8180` inside the container only
-  (`scripts/container-start.ts`, `src/services/tls/`)
-- Health check: Docker `HEALTHCHECK` probes the loopback app port
-
-### First Run
-
-1. Generate master key
-2. Run Argus
-3. Enter credentials in UI (encrypted immediately)
-4. Grant permissions (one-time elevated)
-5. Revoke elevated permissions after setup
-
----
-
-## Threat Model
-
-### Protected Against
-
-- Credential theft (encrypted at rest)
-- Privilege escalation (least-privilege RBAC)
-- Unauthorized access (operator access gate on every page and API route)
-- Data leakage (masked values, typed errors)
-- Throttling (bounded run queue)
-
-### Not Protected Against
-
-- Physical access to host
-- Compromised master key
-- Malicious admin (single-tenant assumption)
-- Network interception (HTTPS recommended for production)
-
----
-
-## Operator Access Gate
-
-`src/proxy.ts` runs before every request. Only `/login`, `/api/auth/login`,
-`/api/auth/logout`, `/api/auth/setup`, static assets and `/api/health` are public;
+`src/proxy.ts` runs before every request. Only the sign-in pages and their APIs (`/api/auth/login`, `/logout`, `/setup`, `/providers`,
+`/microsoft/*`, `/forgot*`), static assets and `/api/health` are public;
 anonymous `/api/health` returns only `status` and `timestamp`. Everything else needs one of:
 
-- **Session cookie** `argus_session` from a username + password sign-in — `HttpOnly`,
+- **Session cookie** `argus_session` from a password or Microsoft sign-in: `HttpOnly`,
   `SameSite=Lax`, `Secure` behind HTTPS, 12-hour expiry, HMAC-signed and naming the user
   (`v2.<expiresAt>.<username>.<sig>`). The signature is checked with Web Crypto; the proxy
   then looks the user up on every request (role, disabled, revoked sessions).
@@ -332,7 +78,7 @@ anonymous `/api/health` returns only `status` and `timestamp`. Everything else n
 The proxy forwards the authenticated identity as `x-argus-user` (a client-sent value is
 always dropped); sign-ins, failures, setup and password changes are written to the audit trail.
 
-### Accounts
+### Accounts and sign-in
 
 - `users` table: username (lowercased, unique) and an **argon2id** hash (`Bun.password`).
 - **First run:** while no account exists, `/login` offers "Create the admin account". It
@@ -408,9 +154,79 @@ machine key. A token looks like `argus_pat_<43 chars>` (256 random bits) and is 
 The machine key stays on for CI and smoke checks. Set `ARGUS_ACCESS_KEY_MODE=off` to turn it
 off once every script uses a token.
 
+### Roles
+
+| Role | Can |
+|---|---|
+| Viewer | read dashboards, activity, catalog and reports |
+| Operator | create, edit and run reports, automations (Audit only) and investigations |
+| Admin | everything: users, API tokens, integrations, secrets, backups, AI settings, switching automations to Enforce, rollbacks, approving AI proposals |
+
+One table in `src/lib/auth/roles.ts` decides the minimum role per request. The role is read from the
+database on every request, so a role change, a disabled account or a revoked session applies at once.
+The last active admin can never be removed, disabled or demoted.
+
+### Microsoft sign-in and password reset
+
+- **Sign in with Microsoft** uses OpenID Connect (authorization code + PKCE) against the reporting
+  app. Only people an admin invited from Entra ID on the Users page can sign in; their role is set in
+  Argus.
+- **Forgot password** works only for password accounts an admin opted in. It emails an 8-digit code
+  (valid 10 minutes, 5 tries, one use), then the new password ends every session and a
+  "password changed" email follows. The reply is the same whether or not the account exists.
+
 ---
 
-**References:**
-- [Services Layer](./SERVICES.md) — Vault and auth implementations
-- [Database Layer](./DATABASE.md) — Vault table schema
-- [Architecture](./ARCHITECTURE.md) — System overview
+## Tenant-change safeguards
+
+- Automations are created in **Audit** (dry-run). Enforce needs an admin, an explicit confirmation
+  and a finished Audit run of the current settings.
+- `plan()` runs behind a guard that refuses any Graph write. `maxActionsPerRun` halts a run that
+  would change too much.
+- Every Enforce action is journalled before the Graph call, with its before-state and rollback. A run
+  interrupted mid-write is never replayed; its policy is disabled for review.
+- A planned change without a rollback is marked **irreversible** (the automation contract requires
+  it) and shown with a red badge before Enforce.
+- Dates Graph reports as "never" (`0001-01-01`) count as unknown, so nothing acts on them.
+
+## AI investigations
+
+- Experimental and off until an admin accepts the notice
+  ([disclaimer](https://argus.rohi-lab.org/disclaimer#ai)). Before that, the server refuses saving a
+  provider, listing models and testing.
+- Tools are read-only: reports, Graph `GET` through the read-only AI Agents app, and suggesting an
+  automation. A suggestion is stored as a proposal; only an admin can approve it, and it becomes an
+  Audit-mode policy.
+- Tenant data is sent to the model provider you choose. Use a local model (Ollama) if it must not
+  leave your network.
+
+---
+
+## Network and container
+
+- HTTPS by default: a self-signed certificate made on first start (its key encrypted with the
+  master key in `/app/data/tls/`) or your own with `ARGUS_TLS_CERT_FILE` / `ARGUS_TLS_KEY_FILE`.
+  Next.js listens only on `127.0.0.1:8180` inside the container. HSTS is sent only with your own
+  certificate.
+- The container runs as a non-root user with a read-only root filesystem, all Linux capabilities
+  dropped, `no-new-privileges`, and memory and PID limits (`docker-compose.yml`).
+- Webhook URLs and AI base URLs pass the outbound-URL guard (see above).
+- Backups: snapshots on disk are mode 0600; off-server copies are encrypted before upload by default,
+  and Argus only writes to remote storage, never reads, lists or deletes.
+
+## Audit log
+
+The `audit` table is append-only and kept at least 365 days. It records sign-ins and failures,
+first-run setup, password and email changes, user and role changes, API token creation and
+revocation, permission grants, app deploys, capability opt-ins, Enforce runs, rollbacks and
+interrupted runs. It shows in Activity → Logs & events.
+
+## Not protected against
+
+- Someone with access to the host or the data volume and the master key.
+- A malicious admin.
+- Your AI provider's handling of the data you send it.
+
+---
+
+**See also:** [Architecture](./ARCHITECTURE.md) · [API](./API.md) · [Services](./SERVICES.md)
