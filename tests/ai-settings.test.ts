@@ -235,6 +235,23 @@ describe("listModels", () => {
     expect(await listModels({ provider: "together", apiKey: "k" }, f.impl)).toEqual([{ id: "meta-llama/Llama-3.3-70B", label: "Llama 3.3 70B" }]);
   });
 
+  test("the picker lists named providers first and self-hosted options last", () => {
+    expect(AI_PROVIDERS.map((p) => p.id)).toEqual([...AI_PROVIDER_IDS]);
+    for (const id of ["openai", "anthropic", "google", "xai", "zai", "kilo", "nvidia", "openrouter", "opencode-zen", "opencode-go"]) {
+      expect(AI_PROVIDER_IDS as readonly string[]).toContain(id);
+    }
+    expect(AI_PROVIDER_IDS.slice(-2)).toEqual(["ollama", "openai-compatible"]);
+  });
+
+  test("OpenCode Zen and Z.ai list models from their own endpoints", async () => {
+    const f = fakeFetch({
+      "https://opencode.ai/zen/v1/models": { body: { data: [{ id: "claude-sonnet-4-5" }] } },
+      "https://api.z.ai/api/paas/v4/models": { body: { data: [{ id: "glm-4.6" }] } },
+    });
+    expect((await listModels({ provider: "opencode-zen", apiKey: "k" }, f.impl)).map((m) => m.id)).toEqual(["claude-sonnet-4-5"]);
+    expect((await listModels({ provider: "zai", apiKey: "k" }, f.impl)).map((m) => m.id)).toEqual(["glm-4.6"]);
+  });
+
   test("every hosted gateway has a key link and an https endpoint", () => {
     for (const p of AI_PROVIDERS.filter((x) => x.endpoint)) {
       expect(p.endpoint!.startsWith("https://")).toBe(true);

@@ -6,7 +6,7 @@ import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Label, 
 import { AI_AGENTS_SETTINGS } from "@/lib/integration-settings";
 import { aiSettingsApi as api } from "@/lib/ai-settings-api";
 import { useCurrentUser } from "@/lib/use-current-user";
-import type { AiProviderId, AiProviderInfo } from "@/services/ai/providers";
+import { isSelfHostedProvider, type AiProviderId, type AiProviderInfo } from "@/services/ai/providers";
 import type { ModelConnection } from "@/services/ai/connections";
 
 type Connection = ModelConnection & { hasKey: boolean; investigationCount: number };
@@ -26,13 +26,9 @@ interface Draft {
   hasKey: boolean;
 }
 type Option = { id: string; label: string };
-type Group = "hosted" | "self-managed" | "custom";
 const EMPTY: Draft = { name: "", provider: "", model: "", baseUrl: "", apiKey: "", hasKey: false };
 const labels = { verified: "Verified", untested: "Not verified", error: "Test failed" };
 
-function group(provider: AiProviderId): Group {
-  return provider === "ollama" ? "self-managed" : provider === "openai-compatible" ? "custom" : "hosted";
-}
 function destination(info: AiProviderInfo | undefined, baseUrl: string | null) {
   if (!info) return "No model destination selected";
   if (info.id === "ollama" || info.id === "openai-compatible") return baseUrl || "Your configured model endpoint";
@@ -47,7 +43,6 @@ export default function AiSettingsPage() {
   const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [kind, setKind] = useState<Group>("hosted");
   const [options, setOptions] = useState<Option[]>([]);
   const [modelsError, setModelsError] = useState("");
   const [confirm, setConfirm] = useState<{ action: "default" | "remove"; connection: Connection } | null>(null);
@@ -73,7 +68,6 @@ export default function AiSettingsPage() {
 
   function open(connection?: Connection) {
     setOptions([]); setModelsError(""); setConfirm(null); setError(""); setFeedback("");
-    setKind(connection ? group(connection.provider) : "hosted");
     setDraft(connection ? { id: connection.id, name: connection.name, provider: connection.provider, model: connection.model,
       baseUrl: connection.baseUrl ?? "", apiKey: "", hasKey: connection.hasKey } : { ...EMPTY });
   }
@@ -148,15 +142,15 @@ export default function AiSettingsPage() {
             <h3 className="font-semibold">{draft.id ? "Edit connection" : "Add model connection"}</h3>
             <fieldset disabled={!!busy} className="space-y-3">
               {!draft.id && <>
-                <Label htmlFor="ai-location">Where does the model run?</Label>
-                <Select id="ai-location" value={kind} onChange={(e) => {
-                  setKind(e.target.value as Group); setDraft({ ...draft, provider: "", baseUrl: "", model: "", apiKey: "" }); setOptions([]); setModelsError("");
-                }}><option value="hosted">Hosted provider</option><option value="self-managed">Ollama on my infrastructure</option><option value="custom">Custom endpoint</option></Select>
                 <Label htmlFor="ai-provider">Provider</Label>
                 <Select id="ai-provider" value={draft.provider} onChange={(e) => {
                   const p = view.providers.find((item) => item.id === e.target.value);
                   setDraft({ ...draft, provider: p?.id ?? "", baseUrl: p?.baseUrl?.defaultValue ?? "", model: "", apiKey: "" }); setOptions([]); setModelsError("");
-                }}><option value="">Select a provider</option>{view.providers.filter((p) => group(p.id) === kind).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</Select>
+                }}><option value="">Select a provider</option>
+                  <optgroup label="Providers">{view.providers.filter((p) => !isSelfHostedProvider(p.id)).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>
+                  <optgroup label="Self-hosted">{view.providers.filter((p) => isSelfHostedProvider(p.id)).map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</optgroup>
+                </Select>
+                {provider && <p className="text-xs text-fg-muted">{provider.hint}</p>}
               </>}
               {provider && <>
                 <Label htmlFor="ai-connection-name">Connection name</Label>
