@@ -46,7 +46,7 @@ Packs (`src/services/automations/registry.ts`, `AUTOMATION_SOLUTION_PACKS`):
 | Mode | What happens |
 |------|--------------|
 | **Audit** | Read-only what-if. `plan()` runs behind a guard that rejects any POST/PATCH/DELETE against Microsoft Graph (`src/services/automations/engine.ts`, `createReadOnlyPlanGuard`). The run lists what *would* change, with before/after state. |
-| **Enforce** | Applies the planned changes sequentially. Each applied change stores before/after JSON and, when reversible, a rollback payload. Stops at **maxActionsPerRun** (default 25; `src/lib/validation.ts`, `src/db/schema.ts`) — the circuit breaker halts the run and leaves everything for review. The Enforce button needs a second click to confirm. One run per policy at a time; an overlapping run gets `409`. |
+| **Enforce** | Applies the planned changes sequentially. Each applied change stores before/after JSON and, when reversible, a rollback payload. If the plan has more changes than **maxActionsPerRun** (default 25), the circuit breaker halts the run before any change is made and leaves everything for review. The Enforce button needs a second click to confirm. One run per policy at a time; an overlapping run gets `409`. |
 
 Recommended rollout: run Audit, read the run in **Runs**, add exclusions, then Enforce.
 Report-only findings (for example stale Entra devices from Stale Intune & Entra Device Lifecycle Hygiene) run in both modes and never consume the Enforce change limit.
