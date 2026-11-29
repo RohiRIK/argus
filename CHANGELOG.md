@@ -7,6 +7,15 @@ All notable changes to Argus are documented here. Format follows
 ## [Unreleased]
 
 ### Added
+- **Forgot password** — password users an admin has opted in (Users page → "Allow
+  self-service password reset", off by default) can reset from the sign-in page: an 8-digit
+  code by email (once, 10 minutes, 5 tries), then a new password. All sessions are signed
+  out and a "password changed" email follows. Needs a sender mailbox. New column
+  `users.self_reset_enabled` (migration `0029`).
+- **Account email** — editable on the Users page (with "Pick from Entra ID"), under My
+  account (current password required) and at first-run setup. Changes are audited and the
+  old address is told. The saved email is now the only address Argus mails; the migration
+  copies it from email-shaped usernames.
 - **AI investigations (experimental)** — scheduled or on-demand AI agents that look into
   your tenant and report findings. Agents use read-only tools (the existing reports, Graph
   `GET` requests through their own read-only Entra app, and automation suggestions), submit

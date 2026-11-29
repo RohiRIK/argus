@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ok, fail } from "@/lib/api";
 import { parseBody } from "@/lib/validation";
-import { deleteUser, updateUser } from "@/services/auth/users";
+import { deleteUser, setUserEmail, updateUser } from "@/services/auth/users";
 import { actorFrom } from "@/services/automations/safety";
 
 export const dynamic = "force-dynamic";
@@ -12,15 +12,21 @@ const patchSchema = z
   .object({
     role: z.enum(["admin", "operator", "viewer"]).optional(),
     disabled: z.boolean().optional(),
+    selfResetEnabled: z.boolean().optional(),
+    // Empty string clears the address.
+    email: z.string().max(254).optional(),
   })
-  .refine((p) => p.role !== undefined || p.disabled !== undefined, { message: "Nothing to change" });
+  .refine((p) => Object.values(p).some((v) => v !== undefined), { message: "Nothing to change" });
 
-/** PATCH /api/users/:id — change role and/or disable/enable. Admin only. */
+/** PATCH /api/users/:id — role, disable/enable, self-service reset, email. Admin only. */
 export async function PATCH(req: Request, { params }: Ctx) {
   try {
     const { id } = await params;
-    const patch = await parseBody(req, patchSchema);
-    return ok(updateUser(id, patch, actorFrom(req)));
+    const { email, ...patch } = await parseBody(req, patchSchema);
+    const actor = actorFrom(req);
+    // Not atomic across fields; the Users page sends one change per request.
+    const changed = email === undefined ? undefined : await setUserEmail(id, email, actor);
+    return ok(Object.keys(patch).length ? updateUser(id, patch, actor) : changed);
   } catch (err) {
     return fail(err);
   }

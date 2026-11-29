@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { usersDao, type UserSummary } from "@/db/dao/users";
+import { usersDao, isEmailAddress, type UserSummary } from "@/db/dao/users";
 import { auditDao } from "@/db/dao/audit";
 import { settingsDao } from "@/db/dao/settings";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -54,22 +54,20 @@ function isLastActiveAdmin(u: { role: Role; disabledAt: string | null }): boolea
 
 const LAST_ADMIN = "Argus needs at least one active admin. Make someone else an admin first.";
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
-
 /** 14 characters from an unambiguous alphabet (~80 bits), generated on the server only. */
 export function oneTimePassword(): string {
   const alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   return Array.from({ length: 14 }, () => alphabet[randomInt(alphabet.length)]).join("");
 }
 
-const escapeHtml = (s: string) =>
+export const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 function orgName(): string {
   return settingsDao.get().organizationDisplayName ?? "";
 }
 
-function layout(body: string): string {
+export function layout(body: string): string {
   return `<!doctype html><html><body style="font-family:Segoe UI,Arial,sans-serif;color:#1f2328;line-height:1.5">${body}</body></html>`;
 }
 
@@ -120,7 +118,7 @@ ${button(input.signInUrl, "Sign in")}
   };
 }
 
-async function sendAccountEmail(to: string, mail: { subject: string; html: string }, deps: AccountMailDeps): Promise<MailResult> {
+export async function sendAccountEmail(to: string, mail: { subject: string; html: string }, deps: AccountMailDeps): Promise<MailResult> {
   const from = accountMailSender();
   if (!from) return { emailSent: false, emailError: "No sender mailbox is set up (Settings → Integrations)." };
   try {
@@ -146,7 +144,7 @@ export async function createLocalUser(
   deps: AccountMailDeps = {},
 ): Promise<{ user: UserSummary } & MailResult> {
   const email = input.email.trim().toLowerCase();
-  if (!EMAIL_RE.test(email)) throw new ValidationError("Invalid email", { email: "Enter a valid email address" });
+  if (!isEmailAddress(email)) throw new ValidationError("Invalid email", { email: "Enter a valid email address" });
   const username = validateUsername(email);
   if (usersDao.findByUsername(username)) throw new ConflictError(`A user named "${username}" already exists`);
   const password = oneTimePassword();
@@ -170,10 +168,13 @@ export async function createLocalUser(
 
 export function updateUser(
   id: string,
-  patch: { role?: Role; disabled?: boolean },
+  patch: { role?: Role; disabled?: boolean; selfResetEnabled?: boolean },
   actor: string,
 ): UserSummary {
   const user = mustFind(id);
+  if (patch.selfResetEnabled && user.authSource === "entra") {
+    throw new ValidationError("This user signs in with Microsoft and has no Argus password.");
+  }
   if (patch.role !== undefined && patch.role !== user.role) {
     if (patch.role !== "admin" && isLastActiveAdmin(user)) throw new ValidationError(LAST_ADMIN);
   }
@@ -187,7 +188,11 @@ export function updateUser(
   const next = usersDao.update(id, {
     ...(patch.role !== undefined ? { role: patch.role } : {}),
     ...(patch.disabled !== undefined ? { disabledAt: patch.disabled ? new Date().toISOString() : null } : {}),
+    ...(patch.selfResetEnabled !== undefined ? { selfResetEnabled: patch.selfResetEnabled } : {}),
   })!;
+  if (patch.selfResetEnabled !== undefined && patch.selfResetEnabled !== user.selfResetEnabled) {
+    record(patch.selfResetEnabled ? "user.self_reset_enable" : "user.self_reset_disable", actor, user.username);
+  }
   if (patch.role !== undefined && patch.role !== user.role) {
     record("user.role_change", actor, user.username, { from: ROLE_LABEL[user.role], to: ROLE_LABEL[patch.role] });
   }
@@ -208,7 +213,7 @@ export async function resetUserPassword(
   if (user.authSource === "entra") {
     throw new ValidationError("This user signs in with Microsoft and has no Argus password.");
   }
-  const to = user.email ?? (EMAIL_RE.test(user.username) ? user.username : null);
+  const to = user.email;
   if (!to) throw new ValidationError("This account has no email address to send a one-time password to.");
   const password = oneTimePassword();
   usersDao.setPassword(id, await hashPassword(password), true);
@@ -225,6 +230,42 @@ export async function resetUserPassword(
     reset: true,
   });
   return sendAccountEmail(to, mail, deps);
+}
+
+/**
+ * Change (or clear) a password account's email, the address reset codes go to. The old
+ * address is told, so a hijacked session can't move recovery elsewhere unnoticed.
+ */
+export async function setUserEmail(
+  id: string,
+  raw: string,
+  actor: string,
+  deps: AccountMailDeps = {},
+): Promise<UserSummary> {
+  const user = mustFind(id);
+  if (user.authSource === "entra") throw new ValidationError("This user's email comes from Microsoft.");
+  const email = raw.trim().toLowerCase() || null;
+  if (email && !isEmailAddress(email)) {
+    throw new ValidationError("Invalid email", { email: "Enter a valid email address" });
+  }
+  if (email === user.email) return summary(user);
+  const next = usersDao.update(id, { email })!;
+  record("user.email_change", actor, user.username, { from: user.email, to: email });
+  if (user.email) {
+    await sendAccountEmail(
+      user.email,
+      {
+        subject: "Your Argus email address was changed",
+        html: layout(
+          `<p>Hi,</p>
+<p>${escapeHtml(actor)} changed the email address of the Argus account <strong>${escapeHtml(user.username)}</strong> to ${email ? escapeHtml(email) : "none"}.</p>
+<p style="color:#57606a;font-size:13px">If you didn't expect this, contact your Argus administrator now.</p>`,
+        ),
+      },
+      deps,
+    );
+  }
+  return summary(next);
 }
 
 /**
