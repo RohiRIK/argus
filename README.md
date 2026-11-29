@@ -38,7 +38,7 @@ The whole stack — UI, scheduler, database, and worker — runs on **two Docker
 Hand this to any AI coding agent (Claude Code, Cursor, etc.) and it will bring Argus up:
 
 ```text
-This repo is "Argus", a self-hosted Microsoft 365 reporting app (Bun + Next.js 16 + SQLite, single container).
+This repo is "Argus", a self-hosted Microsoft 365 reporting app (Bun + Next.js 16 + SQLite, Docker).
 Read README.md, then run `./install.sh` for local dev or `./install.sh docker` for containers.
 The ONLY required secret is ARGUS_MASTER_KEY — install.sh generates it into .env automatically.
 When it's up, open http://localhost:8100 and create the admin account (username + password) on the sign-in page. `GET /api/health` returns the status without signing in. The Docker image serves HTTPS with a certificate it generates itself; see [INSTALL.md](./INSTALL.md#https).
@@ -95,7 +95,7 @@ flowchart LR
   EXEC --> GRAPH["Graph Transport<br/>paginate · $select · retry"]
   GRAPH --> M365[("Microsoft Graph")]
   EXEC --> ENGINE["Report Engine<br/>baseline · conditions · template"]
-  EXEC --> MAIL["Email dispatch<br/>scoped mailbox"]
+  EXEC --> MAIL["Email dispatch<br/>sender mailbox"]
   EXEC --> HOOK["Webhooks<br/>on suppression"]
   EXEC --> DB
   VAULT["Encrypted Vault<br/>AES-256-GCM"] -. credentials .- GRAPH
@@ -212,7 +212,7 @@ Settings → API (admin) creates revocable tokens (`argus_pat_…`) with a role 
 
 ## Security
 
-- **Reporting stays read-only** — the reporting app gets 15 read permissions plus `Mail.Send`; `Group.ReadWrite.All` is opt-in. Automations use a separate write-capable app (`microsoft365-automation`) that you connect explicitly, and AI investigations use a separate read-only app (`microsoft365-agents`). **Three dedicated Entra ID apps:** Reporting, Automation, AI Agents. Quick Setup grants `Mail.Send` for the reporting app; Advanced setup generates the Exchange Online RBAC-for-Applications script for a dedicated Shared Mailbox and a live verification send — Argus does not enforce one-mailbox sending.
+- **Reporting doesn't change your tenant** — the reporting app gets 15 read permissions plus `Mail.Send` to send its email; `Group.ReadWrite.All` is opt-in. Automations use a separate write-capable app (`microsoft365-automation`) that you connect explicitly, and AI investigations use a separate read-only app (`microsoft365-agents`). **Three dedicated Entra ID apps:** Reporting, Automation, AI Agents. Quick Setup grants `Mail.Send` for the reporting app; Advanced setup generates the Exchange Online RBAC-for-Applications script for a dedicated Shared Mailbox and a live verification send — Argus does not enforce one-mailbox sending.
 - All credentials **encrypted at rest** with AES-256-GCM.
 - `ARGUS_MASTER_KEY` is never logged or stored in the database. `install.sh` writes it to `.env`, so back up that file and restrict access to it.
 - If `ARGUS_MASTER_KEY` is lost, encrypted credentials are **irrecoverable**.
