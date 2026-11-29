@@ -1,272 +1,89 @@
-# Testing Strategy
+# Testing
 
-> **Location:** `tests/` (unit/integration), `e2e/` (Playwright)
-> **Runner:** `bun test`
-> **Target:** 80% minimum coverage
-
----
-
-## Overview
-
-Argus uses two testing layers:
-
-1. **Unit/Integration tests** (`tests/`) — 35 test files covering services, DAOs, API routes
-2. **E2E tests** (`e2e/`) — Playwright browser tests for user flows
+> **Unit and integration:** `bun test tests/` (821 tests in 87 files on `dev`, 29 Nov 2026)
+> **End to end:** Playwright, 62 tests in 9 spec files (`e2e/`): 48 functional (`app`) + 14 visual regression (`vr`)
 
 ---
 
-## Unit/Integration Tests
-
-### Location
-
-`tests/` — one file per module, co-located at project root.
-
-### Test Files
-
-| File | Covers |
-|------|--------|
-| `automations-smoke.test.ts` | All 19 automations: Audit (no writes) → Enforce (all applied, 0 failed) → Rollback, through the real engine + DB with a fake unhealthy tenant |
-| `automations-lifecycle.test.ts` | Lifecycle automations: leaver, inactive, cleanup, joiner/mover, OS version compare |
-| `automations-provision.test.ts` | One-click group create / reuse / reject |
-| `vault.test.ts` | Vault encryption/decryption |
-| `db.test.ts` | Database client, PRAGMAs, schema |
-| `baselines-dao.test.ts` | Baseline recording and history |
-| `executor.test.ts` | Full job execution pipeline |
-| `scheduler.test.ts` | Cron scheduling |
-| `run-queue.test.ts` | Bounded concurrency |
-| `graph-client.test.ts` | Graph transport, pagination, CSV parsing |
-| `graph-auth.test.ts` | Token acquisition |
-| `graph-consent.test.ts` | OAuth consent flow |
-| `permissions-grant.test.ts` | Permission declaration/grant |
-| `permissions-grant-flow.test.ts` | End-to-end grant flow |
-| `connection-test.test.ts` | Vault test connection |
-| `connection-test-flow.test.ts` | Full connection test flow |
-| `dispatch-email.test.ts` | Email sending |
-| `webhooks.test.ts` | Webhook dispatch |
-| `alerts.test.ts` | Failure alerts |
-| `report-engine.test.ts` | Template rendering, conditions |
-| `catalog.test.ts` | Original report definitions |
-| `catalog-new.test.ts` | Tier-1 JSON reports |
-| `catalog-csv.test.ts` | CSV report parsing |
-| `catalog-csv-summaries.test.ts` | CSV report summarization |
-| `catalog-extra.test.ts` | Additional reports |
-| `catalog-tier3.test.ts` | Tier-3 reports |
-| `templates.test.ts` | Template CRUD, versioning |
-| `template-ownership.test.ts` | Migration 0016 backfill, ownership-aware seed upgrades, edit/reset/revert ownership |
-| `plugin-contract.test.ts` | Shared plugin contract over every registered plugin (built-in + declarative examples) |
-| `api-routes.test.ts` | API endpoint integration |
-| `api.test.ts` | API helpers |
-| `backup.test.ts` | Export/import |
-| `export.test.ts` | Export format |
-| `retry.test.ts` | Retry logic |
-| `contrast.test.ts` | Color contrast (accessibility) |
-| `job-filter.test.ts` | Job filtering |
-| `snooze.test.ts` | Job snooze/unsnooze |
-| `compare.test.ts` | Execution comparison |
-| `admin-authorize.test.ts` | Admin authorization |
-
-### Running Tests
+## Running tests
 
 ```bash
-bun test tests/           # Run all unit/integration tests
-bun test tests/vault.test.ts  # Run single file
-bun test --grep "encrypt"     # Run tests matching pattern
+bun test tests/                  # everything (also: bun run test)
+bun test tests/automations-smoke.test.ts   # one file
+bun run typecheck                # tsc --noEmit
+bun run lint                     # eslint src
+bun run plugin:validate          # report/automation plugin registry, manifests and sandbox
+bun run docs:catalog:check       # docs/04-Guides/report-catalog.md is up to date
+bun run e2e:app                  # Playwright functional specs (run `bun run build` first)
+bun run e2e                      # VR first, then the functional specs
 ```
 
-### Test Environment
+## Unit and integration tests (`tests/`)
 
-- **Database:** In-memory SQLite (`:memory:`)
-- **Master key:** `0000000000000000000000000000000000000000000000000000000000000000` (64 hex)
-- **No network:** All external calls mocked via dependency injection
-
-### Dependency Injection Pattern
-
-Services accept optional deps for testing:
+- Each file that needs a database sets `ARGUS_DB_PATH` to a temporary file and
+  `ARGUS_MASTER_KEY` to a fixed test key **before** importing Argus modules, runs migrations in
+  `beforeAll`, and deletes the folder in `afterAll`.
+- No network. Services take their Graph transport, email transport and clock as arguments;
+  tests pass fakes:
 
 ```typescript
-// Production
-const execution = await runJob(job);
-
-// Test
-const execution = await runJob(job, {
-  transport: fakeTransport,
-  email: fakeEmail,
-  now: () => new Date("2026-01-01"),
+const run = await runAutomationPolicy(policy, {
+  transport: fakeGraph.transport,   // records every call, answers GETs from a fixture
+  canSendEmail: false,
+  dispatchWebhooks: async () => [],
 });
 ```
 
-### Mocking
+- API routes are tested by importing the route module and calling `GET`/`POST` with a `Request`.
 
-- `fakeTransport` — Returns predetermined Graph responses
-- `fakeEmail` — Captures sent messages
-- `fakeWebhook` — Captures webhook payloads
+### Contract tests (CI gate)
 
----
+| Test | Checks |
+|---|---|
+| `plugin-contract.test.ts` | every report plugin: metadata, scopes, params, offline fetch |
+| `automation-contract.test.ts` | every automation: metadata, permissions, params; `plan()` never writes; planned actions are well formed; a change without a rollback is marked `irreversible` |
+| `template-contract.test.ts` | built-in templates render with their variables |
+| `automations-smoke.test.ts` | every automation through the real engine against an unhealthy fake tenant: Audit finds drift and writes nothing, Enforce applies or skips report-only findings, every reversible change rolls back |
 
-## E2E Tests
+New reports and automations must pass these before they ship.
 
-### Location
+## End-to-end tests (`e2e/`)
 
-`e2e/` — Playwright browser tests.
+- `scripts/e2e-server.sh` creates a fresh database (`data/e2e.db`, random master key), migrates,
+  seeds and serves the production build on port 3993. Set `E2E_BASE_URL` to test a running instance
+  instead.
+- The `vr` project captures visual baselines against the fresh seed and runs first; the `app`
+  project depends on it, because it creates and runs jobs in the same database.
+- No Microsoft tenant is used. Tenant-facing features are tested up to the Graph boundary.
 
-### Setup
+| Spec | Covers |
+|---|---|
+| `argus.spec.ts` | navigation, mobile drawer, command palette, templates and job workflows |
+| `catalog.spec.ts` | catalog tiles, detail drawer, create-job deep links |
+| `activity.spec.ts` | sidebar, Activity runs/logs tabs, which nav item each page highlights |
+| `users.spec.ts` | roles (a Viewer gets 403 on writes), self-service password reset, Add user, old URL redirects |
+| `auth.spec.ts` | anonymous API rejection, first-run setup, sign-in and sign-out |
+| `ai-settings.spec.ts` | AI setup after the notice, models loading automatically |
+| `integration-settings.spec.ts` | integration cards and the per-integration pages |
+| `theme.spec.ts` | theme switching |
+| `vr.spec.ts` | visual baselines, desktop and mobile |
 
-```bash
-bun run e2e  # Starts server + runs Playwright
-```
+## CI (`.github/workflows/ci.yml`)
 
-### Configuration
+Every push to `dev` or `main`, and every pull request, runs four jobs:
 
-`playwright.config.ts`:
-- Base URL: `http://localhost:8100`
-- Browser: Chromium
-- Retries: 1
-- Workers: 1
+1. **Plugins:** `plugin:validate`, `docs:catalog:check`, the three contract tests.
+2. **Quality:** typecheck, lint, `bun test tests/`, production build.
+3. **E2E (Playwright):** the `app` specs against the build from Quality.
+4. **Docker:** builds the image, boots it and runs smoke checks.
 
-### Test Structure
+A pull request is ready when all four pass.
 
-```typescript
-import { test, expect } from "@playwright/test";
+## Live testing
 
-test("dashboard loads", async ({ page }) => {
-  await page.goto("/dashboard");
-  await expect(page.locator("h1")).toHaveText("Dashboard");
-});
-```
-
-### Coverage
-
-E2E tests cover critical user flows:
-- Dashboard navigation
-- Catalog browsing
-- Job creation
-- Settings configuration
-- Theme toggle
-
----
-
-## Green Gate
-
-Every commit must pass:
-
-```bash
-bunx tsc --noEmit      # Type check
-bun test tests/        # Unit/integration tests
-bun run build          # Production build
-```
-
-### CI Workflow
-
-```yaml
-# .github/workflows/ci.yml
-on: [push, pull_request]
-jobs:
-  test:
-    steps:
-      - bun install
-      - bunx tsc --noEmit
-      - bun test tests/
-      - bun run build
-```
+Unit and E2E tests never touch a tenant. Before a release, run the automations in Audit against a
+test tenant and check the plan; try Enforce and rollback only on a test tenant.
 
 ---
 
-## Coverage Target
-
-**80% minimum** across:
-- Services (executor, scheduler, vault, graph, dispatch)
-- DAOs (jobs, executions, templates, settings)
-- Report definitions (all catalog reports)
-- API routes (all endpoints)
-
-### Measuring Coverage
-
-```bash
-bun test --coverage
-```
-
----
-
-## Testing Patterns
-
-### Unit Test Structure
-
-```typescript
-import { describe, it, expect, beforeEach } from "bun:test";
-
-describe("vaultService", () => {
-  beforeEach(() => {
-    // Reset DB, set master key
-  });
-
-  it("encrypts and decrypts", () => {
-    vaultService.set("tenantId", "test-value");
-    expect(vaultService.get("tenantId")).toBe("test-value");
-  });
-});
-```
-
-### Integration Test Structure
-
-```typescript
-describe("executor", () => {
-  it("runs a job end-to-end", async () => {
-    const job = jobsDao.create({ ... });
-    const execution = await runJob(job, {
-      transport: fakeTransport,
-      email: fakeEmail,
-    });
-    expect(execution.status).toBe("success");
-    expect(execution.emailSent).toBe(true);
-  });
-});
-```
-
-### API Route Testing
-
-```typescript
-describe("GET /api/jobs", () => {
-  it("returns jobs list", async () => {
-    const res = await fetch("http://localhost:8100/api/jobs");
-    const data = await res.json();
-    expect(data.success).toBe(true);
-    expect(data.data).toBeArray();
-  });
-});
-```
-
----
-
-## Accessibility Testing
-
-`contrast.test.ts` verifies color contrast ratios meet WCAG AA:
-- Background/foreground combinations
-- Status pill colors
-- Accent color on backgrounds
-
----
-
-## Performance Testing
-
-No formal benchmarks, but:
-- NFR-1: Dashboard < 2s load (verified manually)
-- NFR-2: Report gen < 5s for <10k records (unit test with synthetic data)
-- Graph pagination capped at 50 pages (prevents runaway)
-
----
-
-## Conventions
-
-- **One test file per module** — Clear ownership
-- **Descriptive test names** — "encrypts and decrypts" not "test 1"
-- **Before each cleanup** — Fresh DB state per test
-- **No network in unit tests** — All external calls mocked
-- **Green gate before commit** — Never commit broken tests
-- **80% coverage minimum** — Measured, not guessed
-
----
-
-**References:**
-- [Services Layer](./SERVICES.md) — Dependency injection seams
-- [Database Layer](./DATABASE.md) — Test DB setup
-- [Architecture](./ARCHITECTURE.md) — System overview
+**See also:** [Services](./SERVICES.md) · [Architecture](./ARCHITECTURE.md)

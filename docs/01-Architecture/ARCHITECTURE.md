@@ -1,377 +1,158 @@
-# Argus — System Architecture
+# Architecture
 
-> **Version:** 0.2.0
-> **Last updated:** 2026-06-16
-> **Status:** Living document
-
----
-
-## Overview
-
-Argus is a self-hosted Microsoft 365 admin notification and reporting system. It connects to Microsoft Graph API, schedules automated report queries, evaluates conditions and baselines, generates HTML reports, and delivers them via email from a configured mailbox (optionally restricted with Exchange RBAC for Applications). A separate **Automations** module remediates what reports find: catalog automations run in read-only Audit or explicit Enforce mode through a dedicated read-write Entra app, with per-change snapshots and rollback (see [SERVICES.md](./SERVICES.md#automations) and the [Automations guide](../04-Guides/automations.md)).
-
-**Runtime model:** Single Docker container running Next.js App Router on Bun. Three runtime surfaces share one process: Web/API, Scheduler, and Background Services.
+> **What Argus is:** a self-hosted Microsoft 365 reporting and remediation app. Scheduled reports
+> email your team when your rules match; audit-first automations fix what they find, with rollback;
+> AI investigations (experimental) look into the tenant with read-only tools.
+> **Stack:** Bun 1.3 · Next.js 16 (App Router, React 19, `--webpack`) · TypeScript 5.6 strict ·
+> SQLite (WAL) + Drizzle ORM 0.36 · node-cron · Vercel AI SDK for model providers
 
 ---
 
-## High-Level Architecture
+## Processes
+
+One image, two processes, one SQLite file.
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                        Argus Container                       │
-├─────────────────────────────────────────────────────────────┤
-│                                                               │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────────────┐ │
-│  │  Web/API     │  │  Scheduler  │  │  Background Services│ │
-│  │  (Next.js)   │  │  (cron)     │  │  (vault, graph,    │ │
-│  │              │  │              │  │   report engine)    │ │
-│  └──────┬───────┘  └──────┬──────┘  └──────────┬──────────┘ │
-│         │                 │                     │             │
-│         └─────────────────┼─────────────────────┘             │
-│                           │                                   │
-│                    ┌──────▼──────┐                           │
-│                    │  SQLite DB  │                           │
-│                    │  (WAL mode) │                           │
-│                    └─────────────┘                           │
-│                                                               │
-└─────────────────────────────────────────────────────────────┘
-                           │
-                    ┌──────▼──────┐
-                    │ Microsoft   │
-                    │ Graph API   │
-                    └─────────────┘
+                       HTTPS :8100 (self-signed or your certificate)
+                                   │
+┌──────────────────────────────────▼───────────────────────────────┐
+│ argus  (ARGUS_PROCESS_ROLE=web)                                  │
+│   scripts/container-start.ts: TLS front → next start on          │
+│   127.0.0.1:8180 (ARGUS_INTERNAL_PORT)                           │
+│   src/proxy.ts: sign-in, roles, CSRF, /api/v1 mapping            │
+│   pages + /api/* handlers: enqueue runs, read history            │
+└──────────────────────────────────┬───────────────────────────────┘
+                                   │ shared volume /app/data
+                       ┌───────────▼───────────┐
+                       │ SQLite (WAL)          │  run_queue, history,
+                       │ argus.db + backups/   │  vault (encrypted), …
+                       └───────────▲───────────┘
+┌──────────────────────────────────┴───────────────────────────────┐
+│ argus-worker  (ARGUS_PROCESS_ROLE=worker, `bun run worker`)      │
+│   scheduler (node-cron): jobs, automation policies,              │
+│   investigations, daily backup + retention                       │
+│   worker: claims run_queue rows with a 30 s renewable lease      │
+│   executor / automation engine / agent runner → Microsoft Graph  │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+- `docker-compose.yml` runs both services from `ghcr.io/rohirik/argus`. The web container applies
+  migrations on start; the worker starts after the web container is healthy.
+- `ARGUS_PROCESS_ROLE=all` (the default outside Compose) runs the scheduler and worker inside the
+  web process, for a single container.
+- A web-only process never runs cron or claims runs. If no worker is alive, a "Run now" call answers
+  `503` after a short wait instead of hanging.
+- A worker that dies loses its lease; the row is queued again. An Enforce run that had already
+  started writing is not replayed: it is recorded as interrupted and its policy is disabled.
+- Each process notices the other's writes through `PRAGMA data_version`.
+
+## Three Microsoft Entra apps
+
+Argus does not use one app for everything. Each app has its own credentials in the vault and its
+own token cache.
+
+| App | Used by | Graph permissions |
+|---|---|---|
+| **Reporting** (`microsoft365`) | reports, recipient groups, sending email | the read scopes of the report catalog plus `Mail.Send`; `Group.ReadWrite.All` only after the opt-in to manage Entra groups |
+| **Automation** (`microsoft365-automation`) | automation policies | the read and write scopes of the automation catalog. A new app gets every catalog scope; an upgrade adds the scopes of active policies |
+| **AI Agents** (`microsoft365-agents`) | AI investigations | read-only scopes, never a write scope |
+
+Each app is set up on its own page (`/settings/integrations/reporting`, `/automation`, `/ai-agents`):
+a one-click deploy with a device-code sign-in, or the Advanced path with your own app registration.
+
+---
+
+## Pipelines
+
+### Report run
+
+```
+schedule fires (worker) or "Run now" (web) → run_queue row
+  → worker claims it → executor (src/services/executor.ts)
+     1. fetch rows from Graph (retry with backoff on 429/5xx)
+     2. load the baseline and the previous run's rows
+     3. evaluate the condition: always · count_gt · count_changed · anomaly · new_items · metric_delta
+     4. render the template
+     5. deliver: email through Graph sendMail to recipients and recipient groups
+        (muted during a maintenance window), and webhooks
+     6. store the execution, logs, row snapshot and baseline
+```
+
+A run whose condition does not match is recorded as suppressed, not failed. Repeated failures open
+an alert incident and notify the admin contacts.
+
+### Automation run
+
+```
+plan()   read-only: a guard refuses any write → planned actions
+  → circuit breaker: more enforceable actions than maxActionsPerRun halts the run
+  → Audit:   store the actions as "planned", change nothing
+  → Enforce: per action, journal an "unconfirmed" intent → apply() → record applied/failed
+             with afterState and rollbackPayload
+rollback: replay one action's rollbackPayload as its own "rollback" run
+```
+
+Report-only findings are never applied. An action with no rollback is stored as `irreversible`
+and labelled in the UI. See [automations.md](../04-Guides/automations.md).
+
+### AI investigation run
+
+```
+schedule or "Run now" → run_queue → agent runner (src/services/agents/)
+  → the model from Settings → AI, with read-only tools:
+     run a report · Graph GET through the AI Agents app · suggest an automation
+  → findings + tool trace stored in agent_runs → email (same sender, recipients, maintenance windows)
+  → a suggested automation becomes an agent_proposals row; an admin approves it into an Audit-mode policy
 ```
 
 ---
 
-## Technology Stack
-
-| Layer | Technology | Purpose |
-|-------|-----------|---------|
-| Runtime | Bun 1.3 | Fast JS/TS runtime, bundler, package manager |
-| Framework | Next.js 16 (App Router, React 19) | SSR, API routes, React Server Components |
-| Language | TypeScript (strict) | Type safety end-to-end |
-| Database | SQLite + WAL (`bun:sqlite`) | Job configs, execution logs, templates, baselines, vault |
-| ORM | Drizzle ORM | Type-safe SQL queries |
-| Styling | Tailwind CSS (custom design tokens) | Utility-first CSS, no component library |
-| Icons | In-house SVG (24px grid, 1.7 stroke) | Stroke-based, `currentColor`, no third-party |
-| Scheduler | node-cron + bounded run queue | In-app scheduling with concurrency cap |
-| Encryption | AES-256-GCM (Bun crypto) | Vault credential encryption |
-| Graph API | `@microsoft/microsoft-graph-client` | MS Graph abstraction |
-| Auth | Entra ID Client Credentials | Daemon / app-only flow |
-| Email | Graph API sendMail | Scoped to dedicated mailbox |
-
----
-
-## Source Structure
+## Source layout
 
 ```
 src/
-├── app/                    # Next.js App Router: pages + API route handlers
-│   ├── api/                # Thin REST endpoints
-│   │   ├── health/         # Health check
-│   │   ├── catalog/        # Report catalog
-│   │   ├── jobs/           # Job CRUD + run
-│   │   ├── executions/     # Execution details
-│   │   ├── logs/           # Log viewer
-│   │   ├── templates/      # Template editor
-│   │   ├── vault/          # Encrypted credentials
-│   │   ├── integrations/   # Provider connections
-│   │   ├── mailbox/        # Mailbox setup wizard
-│   │   └── settings/       # System settings
-│   ├── dashboard/          # Dashboard page
-│   ├── catalog/            # Catalog page
-│   ├── templates/          # Template editor page
-│   ├── settings/           # Settings pages
-│   ├── logs/               # Log viewer page
-│   └── executions/         # Execution detail pages
-├── components/             # UI components (all client components)
-│   ├── app-shell.tsx       # Main layout wrapper
-│   ├── icons/              # In-house SVG icon system
-│   └── ui/                 # UI primitives (metric, status-pill, etc.)
-├── config/                 # Environment validation (Zod)
-├── db/                     # Schema + Drizzle DAOs + client + migrations
-│   ├── schema.ts           # 8 tables, UUIDv4 PKs, ISO-8601 timestamps
-│   ├── dao/                # 7 DAOs (one per table)
-│   ├── client.ts           # Singleton DB connection (WAL, FK enforcement)
-│   └── migrations/         # SQLite migration files
-├── lib/                    # Utilities
-│   ├── errors.ts           # Typed error taxonomy (ArgusError subclasses)
-│   ├── api.ts              # ok()/fail() response helpers
-│   ├── logger.ts           # Structured logging
-│   └── validation.ts       # Zod schemas for request validation
-└── services/               # Business logic (5 submodules, 20+ files)
-    ├── reports/            # 12 built-in report definitions + custom query
-    ├── report-engine/      # Baseline comparison, conditions, template rendering
-    ├── graph/              # Auth, client, connection test, permissions
-    ├── dispatch/           # Email and webhook delivery
-    ├── vault/              # AES-256-GCM encryption/decryption
-    ├── executor.ts         # Run pipeline: fetch → baseline → condition → render → deliver
-    ├── scheduler.ts        # Cron polling + job activation
-    └── run-queue.ts        # Bounded concurrency for job execution
+├── app/          Next.js pages and /api route handlers (thin)
+├── components/   client components, in-house SVG icons
+├── config/       Zod env parser, master-key file loader
+├── db/           schema, client, migration runner, seed, DAOs
+├── lib/          errors, API helpers, auth (roles, sessions), OpenAPI operations, validation
+├── proxy.ts      request gate: auth, roles, CSRF, /api/v1
+└── services/
+    ├── reports/          26 report plugins + registry
+    ├── report-engine/    conditions, baselines, diff, templates
+    ├── automations/      19 automations, engine, contract, provisioning
+    ├── agents/, ai/      investigations, model providers and connections
+    ├── graph/            Entra app clients, one-click provisioners, permissions, groups, mailboxes
+    ├── dispatch/         email, webhooks, failure alerts
+    ├── auth/             accounts, Entra sign-in, API tokens, password reset
+    ├── vault/            AES-256-GCM encryption
+    ├── backup-remote/    off-server backup copies
+    ├── tls/              certificate + HTTPS front
+    └── executor, scheduler, run-queue, worker, db-backup, retention, …
+scripts/          container start, worker, db backup, plugin tooling, docs generation
+drizzle/          SQLite migrations 0000–0030
+tests/            bun test suites · e2e/ Playwright specs
 ```
 
 ---
 
-## Database Schema
+## Security in one paragraph
 
-18 tables, all with UUIDv4 primary keys and ISO-8601 UTC timestamps. Core tables below; full list in [DATABASE.md](./DATABASE.md).
-
-### Core Tables
-
-| Table | Purpose | Key Relationships |
-|-------|---------|-------------------|
-| `jobs` | Scheduled report configurations | → templates, → reports (by type) |
-| `executions` | Run history per job | → jobs |
-| `logs` | Execution log entries | → executions |
-| `baselines` | Historical metric aggregates | → jobs |
-| `templates` | HTML/text email templates | Referenced by jobs |
-| `vault` | Encrypted credentials (AES-256-GCM) | Standalone |
-| `integrations` | Connected service configs | → webhooks |
-| `webhooks` | Delivery endpoints per integration | → integrations |
-| `automation_policies` / `automation_runs` / `automation_actions` / `automation_logs` | Automation config, run history, per-change before/after + rollback, run logs | runs/actions/logs → policies (cascade) |
-
-### Data Model Rules
-
-- **PKs:** UUIDv4 strings (`text` type)
-- **Timestamps:** ISO-8601 UTC (`text` type)
-- **JSON columns:** `text({ mode: "json" })` with `$type` for type inference
-- **No `bun:sqlite` at module level** — loaded via `createRequire()` at runtime
-
----
-
-## Execution Pipeline
-
-The core workflow when a job runs:
-
-```
-1. Scheduler detects due job
-   │
-   ▼
-2. Run Queue (concurrency cap: ARGUS_MAX_CONCURRENT_RUNS)
-   │
-   ▼
-3. Executor pipeline:
-   ├── a. Fetch data from Graph API (with retry + backoff)
-   ├── b. Load baseline (if exists)
-   ├── c. Evaluate conditions (always/count/changed/anomaly/new)
-   ├── d. Render HTML template with data + baseline
-   ├── e. Deliver:
-   │   ├── Email via Graph sendMail (if conditions met)
-   │   └── Webhook notifications (always, including suppressed)
-   └── f. Store execution record + logs + baseline update
-```
-
-### Conditional Execution
-
-| Rule | Behavior |
-|------|----------|
-| Always send | Send regardless of data |
-| Count > N | Send only if record count exceeds threshold |
-| Count changed | Send only if different from last run |
-| Anomaly detected | Send only if >2σ from baseline |
-| New items | Send only if delta query returns new records |
-
-When suppressed, execution is marked as Suppressed (not Failed) with reason logged.
-
----
-
-## Security Architecture
-
-### Credential Flow
-
-```
-User enters credentials in UI
-   │
-   ▼
-API validates input
-   │
-   ▼
-Vault encrypts with AES-256-GCM
-   │
-   ├── Encryption key: ARGUS_MASTER_KEY (env var, memory only)
-   ├── Each value: unique IV + auth tag
-   └── Stored in vault table (encrypted)
-```
-
-### Master Key
-
-- **Source:** `ARGUS_MASTER_KEY` environment variable (64 hex chars)
-- **Storage:** Process environment; `install.sh` writes it to `.env`. Never logged or stored in the database
-- **Usage:** Decrypts vault credentials on demand
-- **Recovery:** If lost, stored credentials are irrecoverable
-
-### Microsoft Graph Permissions
-
-| Permission | Purpose | Granted When |
-|-----------|---------|--------------|
-| `AuditLog.Read.All` | Sign-ins, directory audits | Setup |
-| `IdentityRiskyUser.Read.All` | Risky users report | Setup |
-| `UserAuthenticationMethod.Read.All` | MFA registration | Setup |
-| `Organization.Read.All` | License utilization | Setup |
-| `Application.Read.All` | App secrets expiry | Setup |
-| `SecurityEvents.Read.All` | Security alerts | Setup |
-| `DeviceManagementManagedDevices.Read.All` | Device compliance | Setup |
-| `User.Read.All` | Inactive users | Setup |
-| `Directory.Read.All` | Provisioning logs | Setup |
-| `IdentityRiskyServicePrincipal.Read.All` | Risky service principals | Setup |
-| `IdentityRiskEvent.Read.All` | Risk detection events | Setup |
-| `Reports.Read.All` | CSV usage reports | Setup |
-| `Mail.Send` | Send report emails | Setup |
-
-### Exchange Online RBAC
-
-- Shared mailbox scoped via `New-ManagementScope`
-- App impersonation limited to single mailbox
-- Read-only mode when permissions missing
-
----
-
-## API Design
-
-Thin route handlers following Next.js App Router conventions.
-
-### Response Format
-
-```typescript
-// Success
-{ data: T, meta?: { total?: number } }
-
-// Error
-{ error: { code: string, message: string } }
-```
-
-### Key Endpoints
-
-| Endpoint | Method | Purpose |
-|----------|--------|---------|
-| `/api/health` | GET | System health check |
-| `/api/catalog` | GET | List report types |
-| `/api/jobs` | GET/POST | List or create jobs |
-| `/api/jobs/:id` | GET/PUT/DELETE | Job CRUD |
-| `/api/jobs/:id/run` | POST | Trigger manual execution |
-| `/api/executions/:id` | GET | Execution details |
-| `/api/logs` | GET | Query logs |
-| `/api/templates` | GET/POST | Template CRUD |
-| `/api/vault` | GET/PUT | Credential management |
-| `/api/integrations` | GET | Integration status |
-| `/api/settings` | GET/PUT | System settings |
-
----
-
-## Design System
-
-**Philosophy:** Vivid+Co darkroom editorial — warm monochrome, zero radius, no shadows.
-
-### Design Tokens
-
-| Token | Dark Mode | Light Mode |
-|-------|-----------|------------|
-| Canvas | `#141312` (warm graphite) | `#F5F0E8` (bone) |
-| Foreground | `#E8E0D4` (warm white) | `#141312` (graphite) |
-| Accent | `#f5b748` (amber) | `#f5b748` (amber) |
-| Muted | `#9A9389` | `#6B6560` |
-| Border | `#2A2826` | `#E0D8CC` |
-| Success | `#4ADE80` | `#16A34A` |
-| Warning | `#f5b748` | `#D97706` |
-| Error | `#F87171` | `#DC2626` |
-
-### Anti-Patterns (THIS PROJECT)
-
-- No shadows (`shadow-sm` is a spec leak)
-- No border radius (`rounded-*` violates editorial aesthetic)
-- No third-party icon libraries
-- No card containers as default — use `section` + `border-t`
-- No glassmorphism or gradient backgrounds
-
----
-
-## Conventions
-
-### Imports
-
-- `@/` path alias maps to `src/`
-
-### Components
-
-- All client components use `"use client"`
-- Icons are inline SVG, stroke-based, `currentColor`
-- No third-party component libraries
-
-### Styling
-
-- Tailwind CSS + CSS custom properties (HSL)
-- Design tokens in `globals.css`
-- No shadows, 0px border radius
-- Warm monochrome palette with amber accent
-
-### Services
-
-- Each submodule has an entry file (e.g., `vault/vault.ts`)
-- DAO pattern: `{name}Dao` with `findAll`, `findById`, `create`, `update`, `delete`
-
-### Testing
-
-- Unit/integration tests in `tests/` (bun test)
-- E2E tests in `e2e/` (Playwright)
-- 80% minimum coverage target
-
-### Error Handling
-
-- Typed `ArgusError` subclasses (never expose stack traces)
-- `ok(data)` / `fail(error)` response helpers
-
----
+Every request passes `src/proxy.ts`: a session cookie (password or Microsoft sign-in), the access key
+for scripts, or an API token on `/api/v1`. Roles are admin, operator and viewer. Credentials are
+encrypted in the vault with a key derived from `ARGUS_MASTER_KEY` (or `ARGUS_MASTER_KEY_FILE`), which
+is never stored in the database. The container runs non-root with a read-only root filesystem and no
+Linux capabilities. Details in [SECURITY.md](./SECURITY.md).
 
 ## Deployment
 
-### Docker
-
-```yaml
-services:
-  argus:
-    build: .
-    ports:
-      - "8100:8100"
-    volumes:
-      - argus-data:/app/data
-    environment:
-      - ARGUS_MASTER_KEY=${ARGUS_MASTER_KEY}
-```
-
-### First Run
-
-1. `docker-compose up`
-2. Open `https://localhost:8100` (self-signed certificate) and create the admin account (username + password)
-3. Settings → Integrations → Enter credentials
-4. Test Connection → Green
-5. Create first job from Catalog
+- Images: `ghcr.io/rohirik/argus:<version>` and `:latest` from `main`, `:dev` from `dev`, for
+  `linux/amd64` and `linux/arm64`.
+- Install, upgrade, backup and restore: [INSTALL.md](../../INSTALL.md).
+- First run: open `https://<host>:8100`, create the first admin with the setup code printed in the
+  container log, then connect Microsoft 365 on Settings → Integrations. See
+  [SETUP.md](../04-Guides/SETUP.md).
 
 ---
 
-## Future Considerations
-
-### Planned Enhancements
-
-- Multi-tenant support (MSP use case)
-- Additional providers (GCP, AWS, Custom Webhook)
-- CSV usage reports (requires `getCsv` transport)
-- One-click permission grant (admin consent flow)
-- Template version history
-- Job failure alerts
-- Backup/export-import
-
-### Technical Debt
-
-- `Card` component overuse → migrate to bare `section` + `border-t`
-- `shadow-sm` leaks → remove for DESIGN.md compliance
-- Font swap: Manrope → Geist Sans for editorial feel
-- Warm console backgrounds (replace near-black with graphite)
-
----
-
-**References:**
-- [PRD](../00-PRD/PRD.md) — Product requirements
-- [Technical Spec](../02-Specs/spec.md) — Implementation details
-- [Design System](../05-Reference/DESIGN.md) — Visual language
-- [User Workflows](../05-Reference/core-workflows.md) — User journeys
+**See also:** [API](./API.md) · [Database](./DATABASE.md) · [Services](./SERVICES.md) · [Security](./SECURITY.md) · [UI](./UI.md) · [Testing](./TESTING.md)

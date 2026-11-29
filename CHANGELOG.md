@@ -75,6 +75,20 @@ All notable changes to Argus are documented here. Format follows
   `GET /api/v1/openapi.json` (or `bun run openapi`) returns an OpenAPI 3.1 document built
   from the same Zod schemas the routes use. Token creation, revocation and use are audited.
   `ARGUS_ACCESS_KEY_MODE=off` turns off the derived machine key. Migration `0027`.
+- **A settings page per integration** — Settings → Integrations shows three cards (Reporting,
+  Automation, AI Agents) with their status; each opens its own page
+  (`/settings/integrations/reporting`, `/automation`, `/ai-agents`) with setup, health and
+  advanced settings. Old links and Entra consent return links still work.
+- **One AI provider list** — Settings → AI → Add connection has a single Provider list: named
+  providers first, then Self-hosted (Ollama, custom endpoint). New OpenAI-compatible
+  providers: Z.ai, Z.ai Coding Plan, OpenCode Zen, OpenCode Go, Nous Portal, Moonshot (Kimi),
+  MiniMax, Alibaba Cloud (Qwen) and Hugging Face. Models load on their own once a key is entered;
+  there is one model dropdown and no "Load models" button.
+- **Irreversible changes are labelled** — a planned automation change that Argus cannot roll
+  back (today: Intune device retire and expired app secret removal) is marked `irreversible`
+  and shown with a red Irreversible badge in the plan and run views. The automation contract
+  requires every automation to declare it. Migration `0030` adds
+  `automation_actions.irreversible`.
 
 ### Changed
 - **Container hardening** — `ARGUS_MASTER_KEY_FILE` reads the master key from a Docker or
@@ -89,6 +103,15 @@ All notable changes to Argus are documented here. Format follows
   unchanged, Entra device findings no longer count against the Enforce action limit, and new
   setups ask for `Device.Read.All`. Old runs are kept, but their unverified restore
   payloads are no longer replayed.
+- **A new automation app gets every catalog permission** — the one-click deploy of the
+  Automation app now requests the scopes of all 19 automations by default, so each automation
+  no longer needs a second Global Admin consent. An upgrade still adds only the scopes of active
+  policies, and "Only automations I've set up" remains available.
+- **Disabled-user reclaim is split per change** — `disabled-user-license-group-reclaim` (1.1.0)
+  plans one action for the user's direct licenses and one per group, each with its own rollback,
+  so a group removal can now be undone.
+- **`POST /agents/{id}/run` is documented as asynchronous** — it returns the run once the worker
+  has started it; poll `GET /agents/runs/{runId}` for the result.
 
 ### Security
 - **Setup code for the first admin account** — creating the first account on a fresh
@@ -118,6 +141,13 @@ All notable changes to Argus are documented here. Format follows
 - **Automation notification emails were never sent** — the engine treated the maintenance
   window check's result object as "muted", so every automation notification was skipped. They
   now send outside maintenance windows.
+- **Never-synced devices were treated as ancient** — Graph reports a missing date as
+  `0001-01-01`, which made a device enrolled days earlier look 739,948 days stale and planned an
+  Intune retire. Dates before 1970 now count as unknown, and nothing acts on them (devices and
+  user sign-in inactivity alike).
+- **"Create the group for me" could make two groups** — clicking twice created duplicate Entra
+  groups because Graph's name filter lags. Argus now reuses the group it created.
+- **The sidebar showed v0.4.0 while loading** — it now shows no version until the server answers.
 
 ## [0.5.0] — 2026-11-27
 
