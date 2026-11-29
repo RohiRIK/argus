@@ -12,7 +12,8 @@ const bodySchema = z.object({
   appName: z.string().min(1).max(80).optional(),
   mailbox: z.string().email().optional().or(z.literal("")),
   mailboxMode: z.enum(["existing", "create"]).default("existing"),
-  scopeMode: z.enum(["all", "active"]).default("active"),
+  // Omitted: "all" for a new app, "active" for an upgrade (see defaultScopeMode).
+  scopeMode: z.enum(["all", "active"]).optional(),
 });
 
 type Ctx = { params: Promise<{ provider: string }> };

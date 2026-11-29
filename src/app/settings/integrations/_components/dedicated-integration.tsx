@@ -118,7 +118,7 @@ export function DedicatedIntegration({
   const [loadError, setLoadError] = useState(false);
   const [failureReason, setFailureReason] = useState<string | null>(null);
   const [replaceApp, setReplaceApp] = useState(false);
-  const [scopeMode, setScopeMode] = useState<"all" | "active">("active");
+  const [scopeMode, setScopeMode] = useState<"all" | "active">("all");
   const [advAuthMode, setAdvAuthMode] = useState<"certificate" | "secret">("certificate");
 
   const [status, setStatus] = useState<ConnStatus>("disconnected");
@@ -242,7 +242,8 @@ export function DedicatedIntegration({
       const res = await fetch(`/api/integrations/${PROVIDER}/deploy/start`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mode, scopeMode }),
+        // The scope choice is shown for a new app only; an upgrade lets the server default to "active".
+        body: JSON.stringify(mode === "create" ? { mode, scopeMode } : { mode }),
       });
       const body = await res.json();
       if (body.success) setDeploySession(body.data);
@@ -466,14 +467,14 @@ export function DedicatedIntegration({
                     {(
                       [
                         {
-                          value: "active",
-                          label: "Only automations I've set up (recommended)",
-                          hint: "Least privilege: grants just the write scopes of your active automation policies. Re-deploy or Grant Missing after adding more.",
+                          value: "all",
+                          label: "Every automation in the catalog (recommended)",
+                          hint: "One admin sign-in covers every built-in automation. Each still starts in Audit and needs your confirmation before Enforce.",
                         },
                         {
-                          value: "all",
-                          label: "Every automation in the catalog",
-                          hint: "Grants the write scopes of all built-in automations up front, even ones you never use.",
+                          value: "active",
+                          label: "Only automations I've set up",
+                          hint: "Least privilege: grants just the write scopes of your active automation policies. On a new tenant that is almost nothing, so each automation you add later needs Grant Missing.",
                         },
                       ] as const
                     ).map((opt) => (
