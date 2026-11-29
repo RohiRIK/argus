@@ -23,7 +23,7 @@ export async function GET(req: Request, { params }: Ctx) {
         throw new ValidationError(`Save the ${app.profile.label} Tenant ID and Client ID first.`);
       }
       const origin = getPublicOrigin(req);
-      return ok({ url: adminConsentUrl(tenantId, clientId, `${origin}/settings/integrations`) });
+      return ok({ url: adminConsentUrl(tenantId, clientId, `${origin}/settings/integrations`, provider) });
     }
     if (provider !== "microsoft365") {
       throw new ValidationError("Consent is only supported for microsoft365 and microsoft365-automation");

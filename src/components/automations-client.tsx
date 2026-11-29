@@ -189,7 +189,7 @@ export function AutomationsClient({
                   : "Automations use a separate read-write Entra app. Audit runs need it too."}
               </p>
             </div>
-            <LinkButton href="/settings/integrations" size="sm">Set up integration</LinkButton>
+            <LinkButton href="/settings/integrations/automation" size="sm">Set up integration</LinkButton>
           </CardContent>
         </Card>
       ) : (

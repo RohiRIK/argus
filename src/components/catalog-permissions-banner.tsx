@@ -37,7 +37,7 @@ export function CatalogPermissionsBanner() {
             Deploy or connect an Entra ID app registration in Settings before running reports.
           </p>
         </div>
-        <LinkButton href="/settings/integrations" variant="primary" size="sm">
+        <LinkButton href="/settings/integrations/reporting" variant="primary" size="sm">
           Connect Microsoft 365 →
         </LinkButton>
       </div>

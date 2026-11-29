@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test("AI setup dismisses the accepted notice and shows separate model and Entra steps", async ({ page }) => {
-  await page.goto("/settings/ai");
+  await page.goto("/settings/integrations/ai-agents");
   await expect(page.getByTestId("ai-enabled-badge")).toHaveText("Off");
   const notice = page.getByTestId("ai-notice");
   if (await notice.isVisible()) {
@@ -10,11 +10,14 @@ test("AI setup dismisses the accepted notice and shows separate model and Entra 
     await expect(notice).toHaveCount(0);
   }
   await page.reload();
-  await expect(page.getByTestId("ai-add-connection")).toBeVisible();
-  await expect(notice).toHaveCount(0);
   await expect(page.getByTestId("ai-disclaimer-link")).toHaveText("Data handling");
-  await expect(page.getByRole("link", { name: "Set up AI Agents app" })).toHaveAttribute("href", "/settings/integrations#integrations-section-agents");
+  await expect(notice).toHaveCount(0);
   await expect(page.getByTestId("ai-enable")).toHaveCount(0);
+  await expect(page.getByTestId("agents-scope-note")).toBeVisible();
+  await page.getByRole("link", { name: "set up and verify a default model connection" }).click();
+  await expect(page.getByRole("link", { name: "Manage AI Agents" })).toHaveAttribute("href", "/settings/integrations/ai-agents");
+  await expect(page.getByTestId("ai-notice")).toHaveCount(0);
+  await expect(page.getByTestId("ai-add-connection")).toBeVisible();
   await expect(page.getByLabel("Provider", { exact: true })).toHaveCount(0);
 
   await page.getByTestId("ai-add-connection").click();

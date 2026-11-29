@@ -318,7 +318,7 @@ export function GraphConsent({ variant = "full", reportScopes, refreshKey = 0, o
           <Button type="button" variant="outline" size="sm" disabled={testing} onClick={() => void revalidate()} data-testid="recheck-permissions">
             {testing ? "Checking…" : "Re-check"}
           </Button>
-          <a href="/settings/integrations" className="text-[11px] text-fg-muted underline-offset-2 hover:text-fg hover:underline">
+          <a href="/settings/integrations/reporting" className="text-[11px] text-fg-muted underline-offset-2 hover:text-fg hover:underline">
             Full setup in Settings →
           </a>
         </div>

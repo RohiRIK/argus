@@ -84,8 +84,8 @@ export function CatalogAgents({
       {!aiEnabled && (
         <p className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-xs text-fg-muted" data-testid="catalog-agents-off">
           <span className="font-medium text-warning">AI investigations are turned off.</span> An admin turns them on in{" "}
-          <Link href="/settings/ai" className="font-medium text-primary hover:underline">
-            Settings → AI
+          <Link href="/settings/integrations/ai-agents#ai-investigations" className="font-medium text-primary hover:underline">
+            Settings → Integrations → AI Agents
           </Link>{" "}
           before any of these can be added.
         </p>
