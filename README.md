@@ -225,6 +225,10 @@ containers, multi-arch GHCR builds, and full unit/integration + Playwright CI ga
 
 ---
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, checks, and how to open a pull request against `dev`.
+
 ## License
 
 MIT. See [`LICENSE`](LICENSE).
