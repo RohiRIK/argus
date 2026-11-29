@@ -21,8 +21,12 @@ test("AI setup dismisses the accepted notice and shows separate model and Entra 
   await expect(page.getByLabel("Provider", { exact: true })).toHaveCount(0);
 
   await page.getByTestId("ai-add-connection").click();
-  await page.getByLabel("Where does the model run?").selectOption("self-managed");
-  await page.getByLabel("Provider", { exact: true }).selectOption("ollama");
+  await expect(page.getByLabel("Where does the model run?")).toHaveCount(0);
+  const provider = page.getByLabel("Provider", { exact: true });
+  await expect(provider.locator("optgroup")).toHaveCount(2);
+  await expect(provider.locator("option").nth(1)).toHaveText("OpenAI");
+  await expect(provider.locator('optgroup[label="Providers"] option[value="opencode-zen"]')).toHaveCount(1);
+  await provider.selectOption("ollama");
   await expect(page.getByLabel("Server URL")).toHaveValue("http://localhost:11434/v1");
   await expect(page.getByText("The setup test sends synthetic input only.", { exact: false })).toBeVisible();
   await expect(page.getByTestId("ai-save")).toBeDisabled();
