@@ -6,20 +6,29 @@
  */
 
 export const AI_PROVIDER_IDS = [
-  "anthropic",
   "openai",
+  "anthropic",
   "google",
-  "azure",
-  "openrouter",
-  "nvidia",
-  "kilo",
-  "groq",
-  "mistral",
   "xai",
+  "zai",
+  "zai-coding",
+  "kilo",
+  "nvidia",
+  "openrouter",
+  "opencode-zen",
+  "opencode-go",
+  "nous",
+  "moonshot",
+  "minimax",
+  "alibaba",
   "deepseek",
+  "mistral",
+  "groq",
   "together",
   "fireworks",
   "cerebras",
+  "huggingface",
+  "azure",
   "ollama",
   "openai-compatible",
 ] as const;
@@ -51,7 +60,7 @@ export interface AiProviderInfo {
 const OLLAMA_DEFAULT_URL =
   (typeof process !== "undefined" ? process.env.ARGUS_OLLAMA_URL : undefined) || "http://localhost:11434/v1";
 
-export const AI_PROVIDERS: readonly AiProviderInfo[] = [
+const PROVIDER_LIST: readonly AiProviderInfo[] = [
   {
     id: "anthropic",
     label: "Anthropic",
@@ -113,8 +122,8 @@ export const AI_PROVIDERS: readonly AiProviderInfo[] = [
   },
   {
     id: "kilo",
-    label: "Kilo Gateway",
-    hint: "Many models through one Kilo key",
+    label: "Kilo Code",
+    hint: "Kilo Gateway: many models through one Kilo key",
     apiKey: "required",
     keyPlaceholder: "Kilo API key",
     keyUrl: "https://app.kilo.ai",
@@ -192,6 +201,96 @@ export const AI_PROVIDERS: readonly AiProviderInfo[] = [
     modelSource: "list",
   },
   {
+    id: "zai",
+    label: "Z.ai",
+    hint: "GLM models (pay as you go)",
+    apiKey: "required",
+    keyPlaceholder: "Z.ai API key",
+    keyUrl: "https://z.ai/manage-apikey/apikey-list",
+    endpoint: "https://api.z.ai/api/paas/v4",
+    modelSource: "list",
+  },
+  {
+    id: "zai-coding",
+    label: "Z.ai Coding Plan",
+    hint: "GLM models on a Coding Plan subscription",
+    apiKey: "required",
+    keyPlaceholder: "Z.ai API key",
+    keyUrl: "https://z.ai/manage-apikey/apikey-list",
+    endpoint: "https://api.z.ai/api/coding/paas/v4",
+    modelSource: "list",
+  },
+  {
+    id: "opencode-zen",
+    label: "OpenCode Zen",
+    hint: "Curated coding models, one OpenCode key",
+    apiKey: "required",
+    keyPlaceholder: "OpenCode API key",
+    keyUrl: "https://opencode.ai/auth",
+    endpoint: "https://opencode.ai/zen/v1",
+    modelSource: "list",
+  },
+  {
+    id: "opencode-go",
+    label: "OpenCode Go",
+    hint: "Open models on the OpenCode Go plan",
+    apiKey: "required",
+    keyPlaceholder: "OpenCode API key",
+    keyUrl: "https://opencode.ai/auth",
+    endpoint: "https://opencode.ai/zen/go/v1",
+    modelSource: "list",
+  },
+  {
+    id: "nous",
+    label: "Nous Portal",
+    hint: "Hermes and other Nous models",
+    apiKey: "required",
+    keyPlaceholder: "Nous API key",
+    keyUrl: "https://portal.nousresearch.com",
+    endpoint: "https://inference-api.nousresearch.com/v1",
+    modelSource: "list",
+  },
+  {
+    id: "moonshot",
+    label: "Moonshot (Kimi)",
+    hint: "Kimi models",
+    apiKey: "required",
+    keyPlaceholder: "sk-…",
+    keyUrl: "https://platform.moonshot.ai/console/api-keys",
+    endpoint: "https://api.moonshot.ai/v1",
+    modelSource: "list",
+  },
+  {
+    id: "minimax",
+    label: "MiniMax",
+    hint: "MiniMax models",
+    apiKey: "required",
+    keyPlaceholder: "MiniMax API key",
+    keyUrl: "https://www.minimax.io/platform",
+    endpoint: "https://api.minimax.io/v1",
+    modelSource: "list",
+  },
+  {
+    id: "alibaba",
+    label: "Alibaba Cloud (Qwen)",
+    hint: "Qwen models via DashScope",
+    apiKey: "required",
+    keyPlaceholder: "sk-…",
+    keyUrl: "https://modelstudio.console.alibabacloud.com",
+    endpoint: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    modelSource: "list",
+  },
+  {
+    id: "huggingface",
+    label: "Hugging Face",
+    hint: "Open models via Inference Providers",
+    apiKey: "required",
+    keyPlaceholder: "hf_…",
+    keyUrl: "https://huggingface.co/settings/tokens",
+    endpoint: "https://router.huggingface.co/v1",
+    modelSource: "list",
+  },
+  {
     id: "ollama",
     label: "Ollama",
     hint: "Local models, data stays on your server",
@@ -206,7 +305,7 @@ export const AI_PROVIDERS: readonly AiProviderInfo[] = [
   },
   {
     id: "openai-compatible",
-    label: "OpenAI-compatible",
+    label: "Custom endpoint (OpenAI-compatible)",
     hint: "LM Studio, vLLM, LiteLLM and other gateways",
     apiKey: "optional",
     baseUrl: {
@@ -217,6 +316,18 @@ export const AI_PROVIDERS: readonly AiProviderInfo[] = [
     modelSource: "list",
   },
 ];
+
+/** Every provider, in AI_PROVIDER_IDS order (the order the settings page shows). */
+export const AI_PROVIDERS: readonly AiProviderInfo[] = AI_PROVIDER_IDS.map((id) => {
+  const info = PROVIDER_LIST.find((p) => p.id === id);
+  if (!info) throw new Error(`AI provider ${id} has no entry`);
+  return info;
+});
+
+/** Self-hosted or custom endpoints; everything else is a named hosted provider. */
+export function isSelfHostedProvider(id: AiProviderId): boolean {
+  return id === "ollama" || id === "openai-compatible";
+}
 
 export function isAiProviderId(v: unknown): v is AiProviderId {
   return typeof v === "string" && (AI_PROVIDER_IDS as readonly string[]).includes(v);
