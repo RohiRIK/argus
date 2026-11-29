@@ -45,6 +45,8 @@ export default function AiSettingsPage() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [options, setOptions] = useState<Option[]>([]);
   const [modelsError, setModelsError] = useState("");
+  const [loadingModels, setLoadingModels] = useState(false);
+  const [manual, setManual] = useState(false);
   const [confirm, setConfirm] = useState<{ action: "default" | "remove"; connection: Connection } | null>(null);
 
   const refresh = useCallback(async () => {
@@ -71,6 +73,30 @@ export default function AiSettingsPage() {
     setDraft(connection ? { id: connection.id, name: connection.name, provider: connection.provider, model: connection.model,
       baseUrl: connection.baseUrl ?? "", apiKey: "", hasKey: connection.hasKey } : { ...EMPTY });
   }
+
+  // Load the provider's models as soon as it has what it needs (key and/or URL): no button.
+  const draftProvider = draft?.provider ?? "";
+  const draftKey = draft?.apiKey ?? "";
+  const draftBase = draft?.baseUrl ?? "";
+  const draftId = draft?.id;
+  const draftHasKey = draft?.hasKey ?? false;
+  useEffect(() => {
+    const info = view?.providers.find((p) => p.id === draftProvider);
+    if (!info || info.modelSource !== "list") return;
+    if (info.apiKey === "required" && !draftHasKey && !draftKey.trim()) return;
+    if (info.baseUrl?.required && !draftBase.trim()) return;
+    let stale = false;
+    const timer = setTimeout(() => {
+      setLoadingModels(true); setModelsError("");
+      api<Option[]>("/api/ai/models", { provider: draftProvider, apiKey: draftKey, baseUrl: draftBase, connectionId: draftId, useStoredKey: !!draftId })
+        .then((loaded) => { if (stale) return; setOptions(loaded); setManual(false);
+          if (!loaded.length) setModelsError("No models found. Enter a model ID."); })
+        .catch((e: unknown) => { if (stale) return; setOptions([]);
+          setModelsError(`${e instanceof Error ? e.message : "Could not load models."} You can still enter a model ID.`); })
+        .finally(() => { if (!stale) setLoadingModels(false); });
+    }, draftKey ? 600 : 0);
+    return () => { stale = true; clearTimeout(timer); };
+  }, [view?.providers, draftProvider, draftKey, draftBase, draftId, draftHasKey]);
 
   if (!view) return loadError ? (
     <div role="alert" className="space-y-2"><p>{loadError}</p><Button onClick={() => void refresh()}>Retry</Button></div>
@@ -169,22 +195,24 @@ export default function AiSettingsPage() {
                   required={provider.apiKey === "required" && !draft.hasKey}
                   onChange={(e) => { setDraft({ ...draft, apiKey: e.target.value }); setOptions([]); setModelsError(""); }} data-testid="ai-key" />
                 {provider.keyUrl && <a href={provider.keyUrl} target="_blank" rel="noreferrer" className="text-xs text-primary underline">Get an API key</a>}
-                <Label htmlFor="ai-model">{provider.modelSource === "deployment" ? "Deployment name" : "Model ID"}</Label>
-                <Input id="ai-model" required maxLength={300} value={draft.model}
-                  placeholder={provider.modelSource === "deployment" ? "e.g. gpt-4o-prod" : "Enter a model ID or load models"}
-                  onChange={(e) => setDraft({ ...draft, model: e.target.value })} data-testid="ai-model" />
-                {options.length > 0 && <Select aria-label="Available models" value={options.some((o) => o.id === draft.model) ? draft.model : ""}
-                  onChange={(e) => setDraft({ ...draft, model: e.target.value })}><option value="">Choose a model from the list</option>{options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}</Select>}
-                {provider.modelSource === "list" && <Button type="button" size="sm" variant="secondary"
-                  disabled={(provider.apiKey === "required" && !draft.hasKey && !draft.apiKey.trim()) || (provider.baseUrl?.required && !draft.baseUrl.trim())}
-                  onClick={() => void act("models", async () => {
-                    setModelsError("");
-                    const loaded = await api<Option[]>("/api/ai/models", { provider: draft.provider, apiKey: draft.apiKey,
-                      baseUrl: draft.baseUrl, connectionId: draft.id, useStoredKey: !!draft.id });
-                    setOptions(loaded);
-                    if (!loaded.length) setModelsError("No models found. You can still enter a model ID.");
-                  })}>{busy === "models" ? "Loading…" : "Load models"}</Button>}
-                {modelsError && <p role="status" className="text-xs text-fg-muted">{modelsError}</p>}
+                <Label htmlFor="ai-model">{provider.modelSource === "deployment" ? "Deployment name" : "Model"}</Label>
+                {provider.modelSource === "list" && options.length > 0 && !manual ? (
+                  <Select id="ai-model" required value={draft.model} data-testid="ai-model"
+                    onChange={(e) => setDraft({ ...draft, model: e.target.value })}>
+                    <option value="">Choose a model</option>
+                    {draft.model && !options.some((o) => o.id === draft.model) && <option value={draft.model}>{draft.model}</option>}
+                    {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                  </Select>
+                ) : (
+                  <Input id="ai-model" required maxLength={300} value={draft.model} data-testid="ai-model"
+                    placeholder={provider.modelSource === "deployment" ? "e.g. gpt-4o-prod" : loadingModels ? "Loading models…" : "Model ID"}
+                    onChange={(e) => setDraft({ ...draft, model: e.target.value })} />
+                )}
+                {provider.modelSource === "list" && (loadingModels || modelsError) &&
+                  <p role="status" className="text-xs text-fg-muted" data-testid="ai-models-status">{loadingModels ? "Loading models…" : modelsError}</p>}
+                {provider.modelSource === "list" && options.length > 0 &&
+                  <button type="button" className="text-xs text-primary underline" onClick={() => setManual(!manual)}>
+                    {manual ? "Choose from the list" : "Enter a model ID instead"}</button>}
               </>}
               <div className="flex flex-wrap gap-2">
                 <Button type="submit" disabled={!provider || !draft.name.trim() || !draft.model.trim()} data-testid="ai-save">{busy === "save" ? "Testing…" : "Test and save"}</Button>
