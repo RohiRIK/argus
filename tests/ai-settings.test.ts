@@ -238,7 +238,7 @@ describe("listModels", () => {
   test("the picker lists named providers first and self-hosted options last", () => {
     expect(AI_PROVIDERS.map((p) => p.id)).toEqual([...AI_PROVIDER_IDS]);
     for (const id of ["openai", "anthropic", "google", "xai", "zai", "kilo", "nvidia", "openrouter", "opencode-zen", "opencode-go"]) {
-      expect(AI_PROVIDER_IDS).toContain(id);
+      expect(AI_PROVIDER_IDS as readonly string[]).toContain(id);
     }
     expect(AI_PROVIDER_IDS.slice(-2)).toEqual(["ollama", "openai-compatible"]);
   });
