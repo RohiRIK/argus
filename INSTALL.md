@@ -226,8 +226,12 @@ volume:
 Runs go through a `run_queue` table in the database. "Run now" and cron only add a row,
 and the worker claims it with a 30-second lease that it keeps renewing. If the worker
 stops or restarts in the middle of a run, the lease runs out and the run is queued again
-(up to 3 attempts, 2 for AI investigations). The unfinished history row is marked
-*interrupted*. A UI deploy therefore never kills a run, and a long investigation never
+(up to 3 attempts, 2 for AI investigations), except after an Enforce run enters
+its Microsoft Graph write phase. That run is never automatically retried. Argus
+marks it *interrupted* and disables the policy. Before re-enabling, review the
+run in **Automations**, verify any *unconfirmed* actions directly in Microsoft 365,
+and decide whether to keep or roll back each confirmed change. Audit can still be
+run manually while the policy is disabled. A UI deploy therefore never kills a run, and a long investigation never
 slows the interface. "Run now" is picked up ahead of a backlog of scheduled runs. Each
 cron boundary is queued once, and if the worker was down at fire time (for example a
 deploy at 07:59), the missed run is queued when it starts again, as long as the fire was

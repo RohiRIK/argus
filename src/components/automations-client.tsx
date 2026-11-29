@@ -272,7 +272,7 @@ function PoliciesTab({
               <Button
                 size="sm"
                 variant={armed === p.id ? "danger" : "outline"}
-                disabled={busy !== null}
+                disabled={busy !== null || p.status === "disabled"}
                 onClick={() => {
                   if (armed !== p.id) return setArmed(p.id);
                   setArmed(null);
@@ -551,7 +551,7 @@ function RunsTab({
                 {!detail ? (
                   <p className="text-fg-muted">Loading…</p>
                 ) : detail.actions.length === 0 ? (
-                  <p className="text-fg-muted">No changes planned. Tenant matches the policy.</p>
+                  <p className="text-fg-muted">{r.status === "interrupted" ? "No individual action outcomes were recorded." : "No changes were recorded."}</p>
                 ) : (
                   detail.actions.map((a) => (
                     <details key={a.id} className="rounded-md border border-border/50 bg-surface px-3 py-2">
@@ -561,7 +561,7 @@ function RunsTab({
                         <span className="text-fg-muted">
                           {a.actionType} · {a.reason}
                         </span>
-                        {a.status === "applied" && a.rollbackPayload && a.actionType !== LEGACY_ENTRA_DEVICE_DELETE_ACTION && (
+                        {r.endedAt && a.status === "applied" && a.rollbackPayload && a.actionType !== LEGACY_ENTRA_DEVICE_DELETE_ACTION && (
                           <Button
                             size="sm"
                             variant="outline"

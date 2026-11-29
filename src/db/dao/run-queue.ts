@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
 import { getDb, getRawDb } from "../client";
 import {
   runQueue,
@@ -7,6 +7,24 @@ import {
   type RunQueueKind,
   type WorkerHeartbeat,
 } from "../schema";
+
+const INTERRUPTED_ENFORCE = "Enforce was interrupted and was not retried. The policy was disabled. Review the run and verify unconfirmed changes in Microsoft 365 before re-enabling it.";
+
+function interruptEnforce(item: RunQueueItem, endedAt: string): boolean {
+  if (item.kind !== "automation" || !item.resultId) return false;
+  const db = getRawDb();
+  const run = db.query(
+    `UPDATE automation_runs
+        SET status = 'interrupted', ended_at = ?2, error_message = ?3,
+            applied_count = (SELECT COUNT(*) FROM automation_actions WHERE run_id = ?1 AND status = 'applied'),
+            failed_count = (SELECT COUNT(*) FROM automation_actions WHERE run_id = ?1 AND status = 'failed')
+      WHERE id = ?1 AND ended_at IS NULL AND mode = 'enforce'
+      RETURNING policy_id`,
+  ).get(item.resultId, endedAt, INTERRUPTED_ENFORCE) as { policy_id: string } | null;
+  if (!run) return false;
+  db.query("UPDATE automation_policies SET status = 'disabled', updated_at = ?2 WHERE id = ?1").run(run.policy_id, endedAt);
+  return true;
+}
 
 const iso = (d: Date) => d.toISOString();
 /** bun:sqlite returns `{ changes }` from run(); Drizzle's types say void. */
@@ -191,7 +209,7 @@ export const runQueueDao = {
         getDb()
           .update(runQueue)
           .set({ leaseExpiresAt: until })
-          .where(this.fenced(id, { owner, attempt }))
+          .where(and(this.fenced(id, { owner, attempt }), gt(runQueue.leaseExpiresAt, iso(now))))
           .run(),
       );
     }
@@ -205,6 +223,24 @@ export const runQueueDao = {
       eq(runQueue.attempts, fence.attempt),
       eq(runQueue.status, "running"),
     );
+  },
+
+  ownsLease(id: string, fence: Fence, now: Date = new Date()): boolean {
+    return !!getDb().select({ id: runQueue.id }).from(runQueue)
+      .where(and(this.fenced(id, fence), gt(runQueue.leaseExpiresAt, iso(now)))).get();
+  },
+
+  /** Durably fence off automatic replay before writing to Graph. */
+  armEnforce(id: string, resultId: string, fence: Fence, now: Date = new Date()): boolean {
+    return !!getDb().update(runQueue).set({ resultId, maxAttempts: fence.attempt })
+      .where(and(
+        this.fenced(id, fence),
+        eq(runQueue.kind, "automation"),
+        gt(runQueue.leaseExpiresAt, iso(now)),
+        sql`EXISTS (SELECT 1 FROM automation_runs r WHERE r.id = ${resultId}
+          AND r.policy_id = ${runQueue.targetId} AND r.mode = 'enforce' AND r.ended_at IS NULL)`,
+      ))
+      .returning({ id: runQueue.id }).get();
   },
 
   setResult(id: string, resultId: string, fence: Fence): void {
@@ -234,32 +270,35 @@ export const runQueueDao = {
     opts: { error: string; errorCode?: string | null; retryable: boolean; backoffMs: number; now?: Date },
   ): RunQueueItem | undefined {
     const now = opts.now ?? new Date();
-    const row = this.findById(id);
-    if (!row || row.leaseOwner !== fence.owner || row.attempts !== fence.attempt || row.status !== "running") return row;
-    const retry = opts.retryable && row.attempts < row.maxAttempts;
-    return getDb()
-      .update(runQueue)
-      .set(
-        retry
-          ? {
-              status: "queued",
-              availableAt: iso(new Date(now.getTime() + opts.backoffMs)),
-              leaseOwner: null,
-              leaseExpiresAt: null,
-              lastError: opts.error,
-            }
-          : {
-              status: "failed",
-              finishedAt: iso(now),
-              leaseOwner: null,
-              leaseExpiresAt: null,
-              lastError: opts.error,
-              errorCode: opts.errorCode ?? null,
-            },
-      )
-      .where(this.fenced(id, fence))
-      .returning()
-      .get();
+    return getRawDb().transaction(() => {
+      const row = this.findById(id);
+      if (!row || row.leaseOwner !== fence.owner || row.attempts !== fence.attempt || row.status !== "running") return row;
+      const retry = opts.retryable && row.attempts < row.maxAttempts;
+      const interrupted = !retry && interruptEnforce(row, iso(now));
+      return getDb()
+        .update(runQueue)
+        .set(
+          retry
+            ? {
+                status: "queued",
+                availableAt: iso(new Date(now.getTime() + opts.backoffMs)),
+                leaseOwner: null,
+                leaseExpiresAt: null,
+                lastError: opts.error,
+              }
+            : {
+                status: "failed",
+                finishedAt: iso(now),
+                leaseOwner: null,
+                leaseExpiresAt: null,
+                lastError: interrupted ? INTERRUPTED_ENFORCE : opts.error,
+                errorCode: interrupted ? "ConflictError" : opts.errorCode ?? null,
+              },
+        )
+        .where(this.fenced(id, fence))
+        .returning()
+        .get();
+    }).immediate();
   },
 
   /**
@@ -292,6 +331,13 @@ export const runQueueDao = {
           )
           .all(nowIso) as Record<string, unknown>[]
       ).map(fromRaw);
+      for (const item of failed) {
+        if (!interruptEnforce(item, nowIso)) continue;
+        db.query("UPDATE run_queue SET last_error = ?2, error_code = 'ConflictError' WHERE id = ?1")
+          .run(item.id, INTERRUPTED_ENFORCE);
+        item.lastError = INTERRUPTED_ENFORCE;
+        item.errorCode = "ConflictError";
+      }
       return { requeued, failed };
     });
     return tx.immediate();

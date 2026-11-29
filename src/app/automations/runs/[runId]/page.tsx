@@ -31,6 +31,7 @@ const TRIGGER_LABEL: Record<string, string> = {
 
 const ACTION_TONE: Record<string, string> = {
   planned: "border-info/20 bg-info/8 text-info",
+  unconfirmed: "border-warning/20 bg-warning/8 text-warning",
   applied: "border-success/20 bg-success/8 text-success",
   skipped: "border-border/50 bg-surface-2/80 text-fg-muted",
   failed: "border-danger/20 bg-danger/8 text-danger",

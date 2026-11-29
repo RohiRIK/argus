@@ -31,9 +31,9 @@ export interface AutomationParamField {
 export interface AutomationGraphTransport {
   get<T = unknown>(path: string): Promise<{ value: T[]; latencyMs: number; truncated?: boolean }>;
   getOne<T = unknown>(path: string): Promise<{ data: T; latencyMs: number }>;
-  post<T = unknown>(path: string, body?: unknown): Promise<{ data: T; latencyMs: number }>;
-  patch<T = unknown>(path: string, body: unknown): Promise<{ data: T; latencyMs: number }>;
-  delete(path: string): Promise<{ latencyMs: number }>;
+  post<T = unknown>(path: string, body?: unknown, beforeWrite?: () => void): Promise<{ data: T; latencyMs: number }>;
+  patch<T = unknown>(path: string, body: unknown, beforeWrite?: () => void): Promise<{ data: T; latencyMs: number }>;
+  delete(path: string, beforeWrite?: () => void): Promise<{ latencyMs: number }>;
 }
 
 export const LEGACY_ENTRA_DEVICE_DELETE_ACTION = "delete_stale_entra_device";

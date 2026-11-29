@@ -33,11 +33,14 @@ export async function POST(req: Request, { params }: Ctx) {
     const effectiveMode = modeOverride ?? policy.mode;
     if (effectiveMode === "enforce") {
       requireRole(req, "admin", "run an automation in Enforce mode");
+      if (policy.status === "disabled") {
+        throw new ConflictError("This automation policy is disabled. Review previous runs before re-enabling it.");
+      }
       if (policy.mode !== "enforce") assertEnforceAllowed(policy, parsed.success ? parsed.data.confirmEnforce : undefined);
       recordEnforceDecision("automation.enforce_run", actorFrom(req), { policyId: id, policyName: policy.name });
     }
 
-    const queued = enqueueAutomationRun(policy.id, { modeOverride, trigger: "manual" });
+    const queued = enqueueAutomationRun(policy.id, { modeOverride: effectiveMode, trigger: "manual" });
     if (!queued) {
       throw new ConflictError(`Automation policy "${policy.name}" is already running`);
     }

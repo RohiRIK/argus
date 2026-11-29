@@ -64,7 +64,7 @@ describe("pruneHistory", () => {
     expect(exists("executions", "lone-old")).toBe(true);
   });
 
-  test("keeps automation runs that can still be rolled back", () => {
+  test("keeps automation runs with rollback or unconfirmed actions", () => {
     const db = getDb();
     db.insert(schema.automationPolicies)
       .values({ id: "pol", name: "p", automationType: "x", createdAt: daysAgo(400), updatedAt: daysAgo(400) })
@@ -74,7 +74,7 @@ describe("pruneHistory", () => {
         .insert(schema.automationRuns)
         .values({ id, policyId: "pol", mode: "enforce", status: "success", startedAt: daysAgo(200), endedAt: daysAgo(200) })
         .run();
-    const action = (id: string, runId: string, status: "applied" | "planned", rollback: boolean) =>
+    const action = (id: string, runId: string, status: "applied" | "planned" | "unconfirmed", rollback: boolean) =>
       db
         .insert(schema.automationActions)
         .values({
@@ -94,10 +94,14 @@ describe("pruneHistory", () => {
     action("act-rev", "auto-reversible", "applied", true);
     run("auto-audit");
     action("act-plan", "auto-audit", "planned", false);
+    run("auto-unconfirmed");
+    action("act-unconfirmed", "auto-unconfirmed", "unconfirmed", false);
 
     pruneHistory(90, NOW);
     expect(exists("automation_runs", "auto-reversible")).toBe(true);
     expect(exists("automation_actions", "act-rev")).toBe(true);
+    expect(exists("automation_runs", "auto-unconfirmed")).toBe(true);
+    expect(exists("automation_actions", "act-unconfirmed")).toBe(true);
     expect(exists("automation_runs", "auto-audit")).toBe(false);
     expect(exists("automation_actions", "act-plan")).toBe(false);
   });

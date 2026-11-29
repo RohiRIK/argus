@@ -467,7 +467,7 @@ export const automationActions = sqliteTable("automation_actions", {
   targetId: text("target_id").notNull(),
   targetLabel: text("target_label").notNull(),
   actionType: text("action_type").notNull(),
-  status: text("status", { enum: ["planned", "applied", "skipped", "failed", "rolled_back"] }).notNull(),
+  status: text("status", { enum: ["planned", "unconfirmed", "applied", "skipped", "failed", "rolled_back"] }).notNull(),
   reason: text("reason").notNull(),
   beforeState: text("before_state", { mode: "json" }).$type<Record<string, unknown>>().notNull().default({}),
   afterState: text("after_state", { mode: "json" }).$type<Record<string, unknown>>(),

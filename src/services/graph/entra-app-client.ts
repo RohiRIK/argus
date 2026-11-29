@@ -1,4 +1,4 @@
-import { Client, type AuthenticationProvider } from "@microsoft/microsoft-graph-client";
+import { Client, RetryHandlerOptions, type AuthenticationProvider } from "@microsoft/microsoft-graph-client";
 import { withRetry } from "@/lib/retry";
 import { GraphApiError, GraphAuthError, ValidationError } from "@/lib/errors";
 import { GUID_RE } from "@/lib/validation";
@@ -243,6 +243,17 @@ export function createEntraAppClient(profile: EntraAppProfile, requiredScopes: R
     return isBeta ? client.api(path.slice("/beta".length)).version("beta") : client.api(path);
   }
 
+  function guardedWrite(client: Client, path: string, beforeWrite?: () => void) {
+    const request = buildApiCall(client, path);
+    // Guard every retry in withRetry, not just the initial call. The SDK would
+    // otherwise be able to send its own retries without consulting the lease.
+    if (beforeWrite) {
+      beforeWrite();
+      request.middlewareOptions([new RetryHandlerOptions(0, 0)]);
+    }
+    return request;
+  }
+
   const transport: AutomationGraphTransport = {
     async get<T>(path: string): Promise<GraphPage<T>> {
       const client = getGraphClient();
@@ -289,12 +300,13 @@ export function createEntraAppClient(profile: EntraAppProfile, requiredScopes: R
       return { data, latencyMs: Math.round(performance.now() - started) };
     },
 
-    async post<T>(path: string, body?: unknown): Promise<{ data: T; latencyMs: number }> {
+    async post<T>(path: string, body?: unknown, beforeWrite?: () => void): Promise<{ data: T; latencyMs: number }> {
       const client = getGraphClient();
       const started = performance.now();
       const data = await withRetry(async () => {
+        const request = guardedWrite(client, path, beforeWrite);
         try {
-          return (await buildApiCall(client, path).post(body ?? {})) as T;
+          return (await request.post(body ?? {})) as T;
         } catch (err) {
           throw wrapError(err, path);
         }
@@ -302,12 +314,13 @@ export function createEntraAppClient(profile: EntraAppProfile, requiredScopes: R
       return { data, latencyMs: Math.round(performance.now() - started) };
     },
 
-    async patch<T>(path: string, body: unknown): Promise<{ data: T; latencyMs: number }> {
+    async patch<T>(path: string, body: unknown, beforeWrite?: () => void): Promise<{ data: T; latencyMs: number }> {
       const client = getGraphClient();
       const started = performance.now();
       const data = await withRetry(async () => {
+        const request = guardedWrite(client, path, beforeWrite);
         try {
-          return (await buildApiCall(client, path).patch(body)) as T;
+          return (await request.patch(body)) as T;
         } catch (err) {
           throw wrapError(err, path);
         }
@@ -315,12 +328,13 @@ export function createEntraAppClient(profile: EntraAppProfile, requiredScopes: R
       return { data, latencyMs: Math.round(performance.now() - started) };
     },
 
-    async delete(path: string): Promise<{ latencyMs: number }> {
+    async delete(path: string, beforeWrite?: () => void): Promise<{ latencyMs: number }> {
       const client = getGraphClient();
       const started = performance.now();
       await withRetry(async () => {
+        const request = guardedWrite(client, path, beforeWrite);
         try {
-          await buildApiCall(client, path).delete();
+          await request.delete();
         } catch (err) {
           throw wrapError(err, path);
         }
