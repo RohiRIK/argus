@@ -49,7 +49,9 @@ All notable changes to Argus are documented here. Format follows
 - **Durable run queue and a separate worker** — report, automation and AI investigation
   runs are now rows in a SQLite `run_queue` table, so a restart no longer loses queued
   runs. A worker claims runs with a short renewable lease; a run whose worker died is queued
-  again (up to 3 attempts, 2 for investigations). "Run now" jumps ahead of scheduled work,
+  again (up to 3 attempts, 2 for investigations). An Enforce run interrupted after entering
+  the write phase is not replayed: the policy is disabled for review, and confirmed changes
+  and unconfirmed actions remain visible in run history. "Run now" jumps ahead of scheduled work,
   one cron fire is queued once, and a fire missed during a deploy is caught up at worker
   start. `ARGUS_PROCESS_ROLE` is `all` (default, one process as before), `web` or `worker`;
   `bun run worker` starts the worker, and `docker-compose.yml` now runs `argus` plus

@@ -13,8 +13,8 @@ import { executionRowsDao } from "@/db/dao/execution-rows";
  * Never deleted, whatever their age:
  *  - runs that have not finished (no ended_at): reconciliation owns those;
  *  - the newest execution of each job: alerting and row diffs compare against it;
- *  - automation runs that still hold an applied change with a rollback payload
- *    (deleting them would make the change impossible to roll back);
+ *  - automation runs with an unconfirmed change to reconcile or an applied
+ *    change that can still be rolled back;
  *  - AI investigation runs with a proposal still waiting for an admin.
  */
 
@@ -49,7 +49,11 @@ export function pruneHistory(retentionDays: number, now: Date = new Date()): Ret
   const auditCutoff = new Date(now.getTime() - Math.max(days, AUDIT_MIN_DAYS) * DAY_MS).toISOString();
   const db = getRawDb();
 
-  const run = (sql: string, ...params: string[]) => db.query(sql).run(...params).changes;
+  const run = (sql: string, ...params: string[]) => {
+    db.query(sql).run(...params);
+    // SQLite changes() counts the directly deleted parent rows, excluding cascades.
+    return (db.query("SELECT changes() AS n").get() as { n: number }).n;
+  };
 
   const deleted = db.transaction(() => ({
     executions: run(
@@ -72,9 +76,8 @@ export function pruneHistory(retentionDays: number, now: Date = new Date()): Ret
           AND NOT EXISTS (
             SELECT 1 FROM automation_actions a
              WHERE a.run_id = automation_runs.id
-               AND a.status = 'applied'
-               AND a.rollback_payload IS NOT NULL
-               AND a.rollback_payload != 'null'
+               AND (a.status = 'unconfirmed' OR
+                    (a.status = 'applied' AND a.rollback_payload IS NOT NULL AND a.rollback_payload != 'null'))
           )`,
       cutoff,
     ),

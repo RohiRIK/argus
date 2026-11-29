@@ -254,3 +254,115 @@ describe("stale Entra device deletion safety", () => {
     expect(automationActionsDao.findById(id)).toMatchObject({ status: "applied", rollbackPayload });
   });
 });
+
+describe("queued Enforce interruptions", () => {
+  async function workerFor(transport: AutomationGraphTransport) {
+    const { createWorker, liveHandlers } = await import("../src/services/worker");
+    return createWorker({
+      ...liveHandlers,
+      automation: async (item, _onResult, enforceLease) => {
+        const policy = automationPoliciesDao.findById(item.targetId)!;
+        return (await runAutomationPolicy(policy, { ...quietDeps, transport, enforceLease })).id;
+      },
+    });
+  }
+
+  for (const lateConfirmation of [false, true]) {
+    test(lateConfirmation ? "late Graph confirmation is journaled but does not resume the run" : "expired lease retains rollback and unconfirmed intent, without a replay", async () => {
+      const { runQueueDao } = await import("../src/db/dao/run-queue");
+      const { tick, LEASE_MS } = await import("../src/services/worker");
+      const { enqueueAutomationRun } = await import("../src/services/run-queue");
+      const p = automationPoliciesDao.create({
+        name: "Interruption test", automationType: "inactive-user-disable", mode: "enforce",
+        params: {}, scheduleType: "manual", maxActionsPerRun: 3,
+      });
+      const g = fakeGraph(() => ["first", "second", "third"].map((id) => ({ ...MEMBER, id })));
+      let secondStarted!: () => void;
+      let finishSecond!: () => void;
+      const inFlight = new Promise<void>((resolve) => { secondStarted = resolve; });
+      const finish = new Promise<void>((resolve) => { finishSecond = resolve; });
+      const transport: AutomationGraphTransport = {
+        ...g.transport,
+        patch: async <T,>(path: string) => {
+          const response = await g.transport.patch<T>(path, {});
+          if (path.endsWith("/second")) {
+            secondStarted();
+            await finish;
+            if (!lateConfirmation) throw new Error("Graph response lost");
+          }
+          return response;
+        },
+      };
+      const w = await workerFor(transport);
+      const queued = enqueueAutomationRun(p.id, { trigger: "manual" })!;
+      await tick(w);
+      const done = Promise.all([...w.active.values()]);
+      await Promise.race([inFlight, done.then(() => { throw new Error("Worker exited before second write"); })]);
+      try {
+        const active = runQueueDao.findById(queued.id)!;
+        expect(active).toMatchObject({ status: "running", attempts: 1, maxAttempts: 1 });
+        const runId = active.resultId!;
+        const readActions = () => Object.fromEntries(automationActionsDao.forRun(runId).map((action) => [action.targetId, action]));
+
+        expect(readActions()).toMatchObject({
+          first: { status: "applied", afterState: { accountEnabled: false }, rollbackPayload: { method: "PATCH" } },
+          second: { status: "unconfirmed", beforeState: { accountEnabled: true }, afterState: null },
+        });
+        await expect(rollbackAutomationAction(readActions().first.id, { transport }))
+          .rejects.toThrow("Wait for the automation run");
+        // A new scheduler must not close the history row while its worker owns it.
+        expect(automationRunsDao.reconcileInterrupted(new Date(Date.now() + 1_000).toISOString())
+          .some((run) => run.id === runId)).toBe(false);
+        expect(automationRunsDao.findById(runId)?.endedAt).toBeNull();
+
+        const afterLease = new Date(Date.now() + LEASE_MS + 1);
+        expect(runQueueDao.renew([[queued.id, 1]], active.leaseOwner!, LEASE_MS, afterLease)).toBe(0);
+        const recovered = runQueueDao.recoverExpired(afterLease);
+        expect(recovered.requeued).toEqual([]);
+        expect(recovered.failed[0]).toMatchObject({ id: queued.id, resultId: runId, status: "failed" });
+        expect(automationPoliciesDao.findById(p.id)?.status).toBe("disabled");
+        expect(automationRunsDao.findById(runId)).toMatchObject({ status: "interrupted", appliedCount: 1, plannedCount: 3 });
+
+        finishSecond();
+        await done;
+        expect(automationRunsDao.findById(runId)).toMatchObject({
+          status: "interrupted", appliedCount: lateConfirmation ? 2 : 1,
+        });
+        expect(readActions().second.status).toBe(lateConfirmation ? "applied" : "unconfirmed");
+        expect(await tick(w)).toEqual([]);
+        expect(g.writes).toEqual(["PATCH /users/first", "PATCH /users/second"]);
+
+        const denied = enqueueAutomationRun(p.id, { trigger: "manual", modeOverride: "enforce" })!;
+        const { createWorker } = await import("../src/services/worker");
+        const freshWorker = createWorker();
+        await tick(freshWorker);
+        await Promise.all([...freshWorker.active.values()]);
+        expect(runQueueDao.findById(denied.id)).toMatchObject({ status: "failed", errorCode: "ConflictError" });
+      } finally {
+        finishSecond();
+        await done;
+      }
+    });
+  }
+
+  test("Entra-only hygiene remains report-only through the queue and does not arm Enforce", async () => {
+    const { runQueueDao } = await import("../src/db/dao/run-queue");
+    const { tick } = await import("../src/services/worker");
+    const { enqueueAutomationRun } = await import("../src/services/run-queue");
+    const p = automationPoliciesDao.create({
+      name: "Entra reporting only", automationType: "stale-device-hygiene", mode: "enforce",
+      params: { retireIntuneAfterDays: 0 }, scheduleType: "manual", maxActionsPerRun: 1,
+    });
+    const g = fakeGraph(FIXTURE);
+    const worker = await workerFor(g.transport);
+    const queued = enqueueAutomationRun(p.id, { trigger: "manual" })!;
+    await tick(worker);
+    await Promise.all([...worker.active.values()]);
+    const done = runQueueDao.findById(queued.id)!;
+    expect(done).toMatchObject({ status: "done", attempts: 1, maxAttempts: 3 });
+    expect(automationActionsDao.forRun(done.resultId!)).toMatchObject([
+      { actionType: "report_stale_entra_device", status: "skipped", rollbackPayload: null },
+    ]);
+    expect(g.writes).toEqual([]);
+  });
+});

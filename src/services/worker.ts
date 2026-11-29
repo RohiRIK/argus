@@ -5,7 +5,7 @@ import { automationPoliciesDao } from "@/db/dao/automations";
 import { jobsDao } from "@/db/dao/jobs";
 import { runQueueDao, workerHeartbeatsDao } from "@/db/dao/run-queue";
 import type { RunQueueItem } from "@/db/schema";
-import { ArgusError, NotFoundError } from "@/lib/errors";
+import { ArgusError, ConflictError, NotFoundError } from "@/lib/errors";
 import {
   DATA_VERSION_POLL_MS,
   dataVersionWatcher,
@@ -14,6 +14,7 @@ import {
   type AutomationRunPayload,
   type JobRunPayload,
 } from "@/services/run-queue";
+import type { EnforceLease } from "@/services/automations/engine";
 import { ensureSchedulerStarted, stopScheduler } from "@/services/scheduler";
 
 /**
@@ -24,7 +25,8 @@ import { ensureSchedulerStarted, stopScheduler } from "@/services/scheduler";
  * Leases: a claimed row belongs to this worker until `lease_expires_at`, which
  * is renewed every LEASE_MS / 3. If the process dies, the lease runs out and
  * the next poll (here or in a new worker) queues the row again, up to its
- * max attempts. The run's own history row is marked interrupted at boot.
+ * max attempts unless Enforce reached its write phase. In that case recovery
+ * records the interruption and disables the policy instead.
  */
 
 export const LEASE_MS = 30_000;
@@ -34,7 +36,7 @@ const HEARTBEAT_MS = 10_000;
 const BACKOFF_MS = 30_000;
 
 /** Runs one claimed row; returns the id of the history row it produced. */
-export type RunHandler = (item: RunQueueItem, onResult: (resultId: string) => void) => Promise<string | undefined>;
+export type RunHandler = (item: RunQueueItem, onResult: (resultId: string) => void, lease: EnforceLease) => Promise<string | undefined>;
 export type RunHandlers = Record<RunQueueItem["kind"], RunHandler>;
 
 /** Production handlers. Imported lazily so the worker loads the AI SDK only when an investigation runs. */
@@ -47,12 +49,15 @@ export const liveHandlers: RunHandlers = {
     const execution = await runJob(job, { trigger: p.trigger, deliver: p.deliver });
     return execution.id;
   },
-  async automation(item) {
+  async automation(item, _onResult, enforceLease) {
     const policy = automationPoliciesDao.findById(item.targetId);
     if (!policy) throw new NotFoundError(`Automation policy ${item.targetId} no longer exists`);
     const { runAutomationPolicy } = await import("@/services/automations/engine");
     const p = item.payload as unknown as AutomationRunPayload;
-    const run = await runAutomationPolicy(policy, { trigger: p.trigger, modeOverride: p.modeOverride });
+    if (policy.status === "disabled" && (p.trigger === "schedule" || (p.modeOverride ?? policy.mode) === "enforce")) {
+      throw new ConflictError("This automation policy is disabled. Review previous runs before re-enabling it.");
+    }
+    const run = await runAutomationPolicy(policy, { trigger: p.trigger, modeOverride: p.modeOverride, enforceLease });
     return run.id;
   },
   async agent(item, onResult) {
@@ -137,7 +142,10 @@ function recordLost(items: RunQueueItem[], requeued: boolean): void {
 async function execute(s: WorkerState, item: RunQueueItem): Promise<void> {
   const fence = { owner: s.id, attempt: item.attempts };
   try {
-    const resultId = await s.handlers[item.kind](item, (id) => runQueueDao.setResult(item.id, id, fence));
+    const resultId = await s.handlers[item.kind](item, (id) => runQueueDao.setResult(item.id, id, fence), {
+      arm: (id) => runQueueDao.armEnforce(item.id, id, fence),
+      isOwned: () => runQueueDao.ownsLease(item.id, fence),
+    });
     if (resultId) runQueueDao.setResult(item.id, resultId, fence);
     if (!runQueueDao.complete(item.id, fence)) {
       log("warn", `${item.kind} ${item.targetId} finished after its lease ran out; the retry owns the row now`);
@@ -246,7 +254,7 @@ export function wakeWorker(): void {
 
 /**
  * Stop claiming, wait up to `graceMs` for runs in progress, then stop. Rows
- * still running keep their lease until it expires and are then retried.
+ * still running keep their lease until it expires and are then recovered.
  */
 export async function stopWorker(graceMs = 0): Promise<void> {
   const s = g.__argusWorker;

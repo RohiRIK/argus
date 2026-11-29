@@ -39,7 +39,13 @@ import { effectiveSender } from "@/services/graph/capabilities";
 import { deliveryPreflight } from "@/services/job-readiness";
 import { LEGACY_ENTRA_DEVICE_DELETE_ACTION, type AutomationGraphTransport } from "./types";
 
+export interface EnforceLease {
+  arm(runId: string): boolean;
+  isOwned(): boolean;
+}
+
 export interface AutomationEngineDeps {
+  enforceLease?: EnforceLease;
   transport?: AutomationGraphTransport;
   email?: EmailTransport;
   now?: () => Date;
@@ -102,6 +108,20 @@ export async function runAutomationPolicy(
 
   const logBuffer: NewAutomationLog[] = [];
   const actionBuffer: NewAutomationAction[] = [];
+  const lease = deps.enforceLease;
+  let writePhase = false;
+  const assertEnforceLease = () => {
+    if (lease && !lease.isOwned()) {
+      throw new ConflictError("This worker no longer owns the Enforce run.");
+    }
+  };
+  const guardedTransport: AutomationGraphTransport = {
+    get: (path) => transport.get(path),
+    getOne: (path) => transport.getOne(path),
+    post: (path, body) => { assertEnforceLease(); return transport.post(path, body, assertEnforceLease); },
+    patch: (path, body) => { assertEnforceLease(); return transport.patch(path, body, assertEnforceLease); },
+    delete: (path) => { assertEnforceLease(); return transport.delete(path, assertEnforceLease); },
+  };
   const log = (level: "info" | "warning" | "error", message: string) => {
     logBuffer.push({
       id: crypto.randomUUID(),
@@ -116,11 +136,12 @@ export async function runAutomationPolicy(
     status: AutomationRun["status"],
     patch: Partial<NewAutomationRun>,
   ): AutomationRun => {
+    if (writePhase) assertEnforceLease();
     const updated = automationRunsDao.finalize(
       runRow.id,
       { status, endedAt: now().toISOString(), ...patch },
       logBuffer,
-      actionBuffer,
+      actionBuffer.filter((action) => action.status === "planned" || action.status === "skipped"),
     );
     if (!updated) throw new Error(`AutomationRun ${runRow.id} vanished during finalize`);
     return updated;
@@ -239,52 +260,66 @@ export async function runAutomationPolicy(
           });
           continue;
         }
-        const applyStart = performance.now();
-        try {
-          const applied = await def.apply(transport, planned, policy.params);
-          totalLatencyMs += Math.round(performance.now() - applyStart);
-          appliedCount++;
-          actionBuffer.push({
-            id: crypto.randomUUID(),
-            runId: runRow.id,
-            policyId: policy.id,
-            targetType: planned.targetType,
-            targetId: planned.targetId,
-            targetLabel: planned.targetLabel,
-            actionType: planned.actionType,
-            status: "applied",
-            reason: planned.reason,
-            beforeState: planned.beforeState,
-            afterState: applied.afterState,
-            rollbackPayload:
-              applied.rollbackPayload !== undefined
-                ? applied.rollbackPayload
-                : (planned.rollbackPayload ?? null),
-            createdAt: now().toISOString(),
-          });
-          log("info", `Applied ${planned.actionType} on "${planned.targetLabel}"`);
-        } catch (err) {
-          totalLatencyMs += Math.round(performance.now() - applyStart);
-          failedCount++;
-          const errMsg = err instanceof Error ? err.message : String(err);
-          actionBuffer.push({
-            id: crypto.randomUUID(),
-            runId: runRow.id,
-            policyId: policy.id,
-            targetType: planned.targetType,
-            targetId: planned.targetId,
-            targetLabel: planned.targetLabel,
-            actionType: planned.actionType,
-            status: "failed",
-            reason: planned.reason,
-            beforeState: planned.beforeState,
-            afterState: null,
-            rollbackPayload: planned.rollbackPayload ?? null,
-            errorMessage: errMsg,
-            createdAt: now().toISOString(),
-          });
-          log("error", `Failed ${planned.actionType} on "${planned.targetLabel}": ${errMsg}`);
+        // Disable replay before the first possible Graph mutation. Any crash
+        // after this point must be reconciled, even if it happened before the send.
+        if (!writePhase && lease && !lease.arm(runRow.id)) {
+          throw new ConflictError("This worker no longer owns the Enforce run.");
         }
+        if (!writePhase) {
+          writePhase = true;
+          automationRunsDao.update(runRow.id, {
+            evaluatedCount: planResult.evaluatedCount,
+            plannedCount: planResult.actions.length,
+            summaryText: planResult.summary,
+          });
+        }
+        assertEnforceLease();
+        const intent = automationActionsDao.create({
+          id: crypto.randomUUID(),
+          runId: runRow.id,
+          policyId: policy.id,
+          targetType: planned.targetType,
+          targetId: planned.targetId,
+          targetLabel: planned.targetLabel,
+          actionType: planned.actionType,
+          status: "unconfirmed",
+          reason: planned.reason,
+          beforeState: planned.beforeState,
+          afterState: null,
+          rollbackPayload: planned.rollbackPayload ?? null,
+          errorMessage: "Graph outcome not recorded. Verify the target in Microsoft 365 before retrying or restoring it.",
+          createdAt: now().toISOString(),
+        });
+
+        const applyStart = performance.now();
+        // Do not catch journal persistence errors as if they were Graph errors.
+        const outcome = await def.apply(guardedTransport, planned, policy.params).then(
+          (value) => ({ ok: true as const, value }),
+          (error: unknown) => ({ ok: false as const, error }),
+        );
+        totalLatencyMs += Math.round(performance.now() - applyStart);
+        if (outcome.ok) {
+          const { afterState, rollbackPayload } = outcome.value;
+          const saved = automationActionsDao.recordApplyOutcome(intent.id, "applied", {
+            afterState,
+            rollbackPayload: rollbackPayload === undefined ? intent.rollbackPayload : rollbackPayload,
+            errorMessage: null,
+          });
+          if (!saved) throw new Error("Could not save the applied automation action.");
+          actionBuffer.push(saved);
+          appliedCount++;
+          log("info", `Applied ${planned.actionType} on "${planned.targetLabel}"`);
+        } else {
+          // A stale worker cannot tell whether the request it lost was accepted.
+          assertEnforceLease();
+          const message = outcome.error instanceof Error ? outcome.error.message : String(outcome.error);
+          const saved = automationActionsDao.recordApplyOutcome(intent.id, "failed", { errorMessage: message });
+          if (!saved) throw new Error("Could not save the failed automation action.");
+          actionBuffer.push(saved);
+          failedCount++;
+          log("error", `Failed ${planned.actionType} on "${planned.targetLabel}": ${message}`);
+        }
+        assertEnforceLease();
       }
 
       if (appliedCount > 0 || failedCount > 0) {
@@ -447,6 +482,8 @@ export async function runAutomationPolicy(
       ...(failedCount > 0 ? { errorMessage: `${failedCount} remediation action(s) failed` } : {}),
     });
   } catch (err) {
+    // The queue atomically records the interrupted run and disables the policy.
+    if (writePhase && lease) throw err;
     const message = err instanceof Error ? err.message : String(err);
     log("error", `Automation failed: ${message}`);
     return finalize("failed", {
@@ -470,6 +507,10 @@ export async function rollbackAutomationAction(
 
   const action = automationActionsDao.findById(actionId);
   if (!action) throw new NotFoundError(`Automation action ${actionId} not found`);
+  const sourceRun = automationRunsDao.findById(action.runId);
+  if (!sourceRun?.endedAt) {
+    throw new ConflictError("Wait for the automation run to finish before rolling back its actions.");
+  }
   if (action.status !== "applied") {
     throw new ConflictError(`Only "applied" actions can be rolled back (current status: ${action.status})`);
   }
