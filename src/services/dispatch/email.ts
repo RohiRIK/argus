@@ -42,7 +42,8 @@ export const liveEmailTransport: EmailTransport = {
                 body: { contentType: "HTML", content: message.html },
                 toRecipients: batch.map((address) => ({ emailAddress: { address } })),
                 ...(message.replyTo ? { replyTo: [{ emailAddress: { address: message.replyTo } }] } : {}),
-                internetMessageHeaders: [{ name: "Auto-Submitted", value: "auto-generated" }],
+                // Asks Exchange not to auto-reply. Graph accepts only "x-" header names.
+                internetMessageHeaders: [{ name: "X-Auto-Response-Suppress", value: "All" }],
               },
               saveToSentItems: false,
             });

@@ -22,6 +22,22 @@ describe("liveEmailTransport", () => {
     await expect(liveEmailTransport.send(msg({ from: "   " }))).rejects.toBeInstanceOf(DispatchError);
   });
 
+  test("sends only x- internet message headers (Graph rejects any other with 400)", async () => {
+    let body: { message: { internetMessageHeaders?: { name: string }[] } } | undefined;
+    __setGraphClientForTests({
+      api: () => ({
+        post: async (b: typeof body) => {
+          body = b;
+          return {};
+        },
+      }),
+    });
+    await liveEmailTransport.send(msg({}));
+    const names = body!.message.internetMessageHeaders!.map((h) => h.name);
+    expect(names).toEqual(["X-Auto-Response-Suppress"]);
+    expect(names.every((n) => /^x-/iu.test(n))).toBe(true);
+  });
+
   test("does not retry permanent 403 errors", async () => {
     let calls = 0;
     __setGraphClientForTests({
