@@ -68,9 +68,9 @@
         </a>
         <a class="btn btn-ghost" href="#quick-start">Quick start <span aria-hidden="true">→</span></a>
       </div>
-      <a class="whats-new" href="/changelog"><span class="wn-tag">v0.5.0</span><span class="wn-text">Automations with Audit, Enforce and rollback, plus sign-in and HTTPS. Next: AI investigations, backups, API tokens</span><span class="wn-arrow" aria-hidden="true">→</span></a>
+      <a class="whats-new" href="/changelog"><span class="wn-tag">v0.6.0</span><span class="wn-text">AI investigations, encrypted backups, API tokens with OpenAPI, and a hardened container.</span><span class="wn-arrow" aria-hidden="true">→</span></a>
       <ul class="trust" aria-label="Project facts">
-        <li>MIT licensed</li><li>26 reports</li><li>19 automations</li><li>One container</li><li>amd64 + arm64 images</li><li>v0.5.0</li>
+        <li>MIT licensed</li><li>26 reports</li><li>19 automations</li><li>One container</li><li>amd64 + arm64 images</li><li>v0.6.0</li>
       </ul>
     </div>
     <div class="hero-art">
@@ -156,24 +156,43 @@
       <li>Exclusion lists on every automation that touches users. Put break-glass and service accounts there.</li>
       <li>AD-synced users and dynamic or on-prem groups are skipped, because they can't be changed from the cloud.</li>
       <li>Changing an enforcing policy's settings sends it back to Audit. Enforce is recorded with the signed-in user.</li>
+      <li>Stale Entra devices are listed but never deleted; irreversible changes are labelled before Enforce, and every group removal can be rolled back.</li>
       <li>One run per policy at a time, with the same email templates, audit trail and restart handling as reports.</li>
     </ul>
     <p class="note"><a href="https://github.com/RohiRIK/argus/blob/main/docs/04-Guides/automations.md">Automations guide&nbsp;→</a></p>
   </div>
 </section>
 
-<section class="section" id="next" aria-labelledby="next-h">
+<section class="section alt" aria-labelledby="whatsnew-h">
   <div class="wrap">
-    <p class="eyebrow">Next release <span class="badge-new">On dev</span></p>
-    <h2 id="next-h" class="h2">What is coming after v0.5.0</h2>
-    <p class="intro">These features are merged on the <code>dev</code> branch and are not in a tagged release yet. Details are in the <a href="/changelog#unreleased">changelog</a>.</p>
+    <p class="eyebrow">v0.6.0 · 2026-11-30</p>
+    <h2 id="whatsnew-h" class="h2">What's new in v0.6.0</h2>
+    <p class="intro">AI investigations, backups you can restore, API tokens with an OpenAPI spec, and a hardened container. Full notes in the <a href="/changelog#v0-6-0">changelog</a>.</p>
     <div class="grid-3 features">
-      <article class="card"><h3>AI investigations (experimental)</h3><p>Scheduled or on-demand agents read your reports and Graph data through a separate read-only Entra app and email their findings. Anything they suggest is a proposal; an admin approves it into an Audit-mode automation. Setup stays locked until you accept the <a href="/disclaimer#ai">experimental notice</a>.</p></article>
-      <article class="card"><h3>Bring your own model</h3><p>Saved model connections with a default and a per-investigation override. Anthropic, OpenAI, Gemini, Azure OpenAI, OpenRouter, Ollama, Groq, Mistral, xAI, DeepSeek and more, with live model lists. Keys live in the vault.</p></article>
-      <article class="card"><h3>Backups you can restore</h3><p>A daily snapshot of the whole database, plus one before every migration. Optional encrypted copies to S3, S3-compatible storage or Azure Blob with write-only credentials. Retention now covers every history table.</p></article>
-      <article class="card"><h3>Durable queue and worker</h3><p>Runs are stored in SQLite, so a restart no longer drops them. A separate worker container claims runs with a renewable lease, retries what was interrupted and catches up a fire missed during a deploy.</p></article>
-      <article class="card"><h3>API tokens and OpenAPI</h3><p>Revocable, role-scoped tokens for a versioned <code>/api/v1</code>, with an OpenAPI 3.1 document generated from the same schemas the routes validate. Tokens never reach users, the vault or settings.</p></article>
-      <article class="card"><h3>Harder to attack</h3><p>A setup code for the first admin, sign-in throttling instead of lockout, a cross-site write guard, an outbound URL guard for webhooks and AI endpoints, sessions ended on password change, and a read-only, slimmer container with the master key as a file secret.</p></article>
+      <article class="card">
+        <h3>AI investigations (experimental)</h3>
+        <p>Read-only agents inspect your tenant through their own Entra app and email their findings. Anything they suggest is a proposal: an admin approves it into an Audit-mode automation. Providers range from Anthropic and OpenAI to local Ollama, and setup stays locked until the <a href="/disclaimer#ai">experimental notice</a> is accepted.</p>
+      </article>
+      <article class="card">
+        <h3>Backups you can restore</h3>
+        <p>A daily snapshot of the whole database, plus one before every migration. Optional encrypted copies to Amazon S3, Cloudflare R2, Backblaze B2, Wasabi, MinIO or Azure Blob with write-only credentials. Retention now covers every history table.</p>
+      </article>
+      <article class="card">
+        <h3>API tokens and OpenAPI</h3>
+        <p>Revocable, role-scoped tokens (<code>argus_pat_…</code>) for the versioned <code>/api/v1</code>. <code>GET /api/v1/openapi.json</code> returns an OpenAPI 3.1 document built from the same Zod schemas the routes validate.</p>
+      </article>
+      <article class="card">
+        <h3>Harder to attack</h3>
+        <p>A setup code for the first admin account, sign-in throttling without lockout, cross-site write refusal and an outbound URL guard, sessions ended on password change, the master key as a file secret, read-only rootfs and dropped capabilities.</p>
+      </article>
+      <article class="card">
+        <h3>Editable email, forgot password</h3>
+        <p>Account email is editable (with "Pick from Entra ID") and is now the only address Argus mails. Opted-in users can reset a forgotten password with an 8-digit code sent by email.</p>
+      </article>
+      <article class="card">
+        <h3>Durable queue and worker</h3>
+        <p>Runs are stored in SQLite, so a restart no longer drops them. A separate argus-worker container claims runs with a renewable lease, retries what was interrupted and catches up a fire missed during a deploy.</p>
+      </article>
     </div>
   </div>
 </section>
@@ -234,7 +253,7 @@
     <h2 id="security-h" class="h2">Your tenant, your host, your keys</h2>
     <div class="sec-grid">
       <ul class="sec-list">
-        <li><h3>Sign-in on every page.</h3><p>Every page and API route needs a signed-in user, except the sign-in page and a status-only health check. The admin account is created on first visit (open for 30 minutes after start); passwords are argon2id hashes, five failures lock a username for 15 minutes, and sessions last 12 hours.</p></li>
+        <li><h3>Sign-in on every page.</h3><p>Every page and API route needs a signed-in user, except the sign-in page and a status-only health check. The admin account is created on first visit (protected by a setup code printed in the container log); passwords are argon2id hashes, repeated failures are throttled per address and username without locking anyone out, sessions last 12 hours and end on password change.</p></li>
         <li><h3>HTTPS in the container.</h3><p>The image serves HTTPS on port 8100 with a self-signed certificate it generates and renews, or your own certificate. The app itself listens only on loopback inside the container.</p></li>
         <li><h3>Read-only reports, separate write app.</h3><p>Reports use app-only Graph access with a local X.509 certificate (RS256 client assertion) or a client secret. Automations use their own Entra app, so write rights stay out of the reporting path.</p></li>
         <li><h3>Encrypted vault, one secret.</h3><p>Credentials are stored AES-256-GCM encrypted in SQLite. <code>ARGUS_MASTER_KEY</code> is the only required variable; the installer writes it to <code>.env</code>, so back it up and restrict access.</p></li>

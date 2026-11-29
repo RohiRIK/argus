@@ -58,35 +58,34 @@
   <div class="wrap">
     <p class="kicker">Changelog</p>
     <h1>What's new in <span class="grad">Argus</span></h1>
-    <p class="lede">Release highlights first, then the full notes for every version, rendered from the repository's <a href="https://github.com/RohiRIK/argus/blob/dev/CHANGELOG.md">CHANGELOG.md</a>.</p>
+    <p class="lede">Release highlights first, then the full notes for every version, rendered from the repository's <a href="https://github.com/RohiRIK/argus/blob/main/CHANGELOG.md">CHANGELOG.md</a>.</p>
   </div>
 </section>
 <section class="section" aria-labelledby="hl-h">
   <div class="wrap">
     <h2 id="hl-h" class="h2">Highlights</h2>
 <div class="hl-grid">
-  <article class="hl hl-next">
-    <p class="hl-tag">Unreleased · on dev</p>
-    <h3>AI investigations, backups, worker queue and API tokens</h3>
-    <ul>
-      <li><strong>AI investigations (experimental):</strong> read-only agents with findings, many model providers, and setup locked until the notice is accepted.</li>
-      <li><strong>Backups:</strong> daily database snapshots, optional encrypted off-server copies (S3, S3-compatible, Azure Blob) and retention for all history.</li>
-      <li><strong>Durable run queue</strong> and a separate worker container.</li>
-      <li><strong>API tokens</strong>, a versioned <code>/api/v1</code> and an OpenAPI 3.1 spec.</li>
-      <li><strong>Hardening:</strong> first-admin setup code, sign-in throttling, cross-site write and outbound URL guards, sessions ended on password change, a slimmer read-only container.</li>
-      <li><strong>Fixes:</strong> automation notification emails now send; stale Entra devices are report-only.</li>
-    </ul>
-    <p class="hl-more"><a href="#unreleased">Full notes&nbsp;↓</a></p>
-  </article>
   <article class="hl hl-latest">
-    <p class="hl-tag">v0.5.0 · 2026-11-27 · latest release</p>
+    <p class="hl-tag">v0.6.0 · 2026-11-30 · latest release</p>
+    <h3>AI investigations, backups, API tokens, hardened container</h3>
+    <ul>
+      <li><strong>AI investigations (experimental):</strong> read-only agents that inspect your tenant and report findings, with many model providers. Anything an agent suggests is only a proposal an admin approves into an Audit-mode automation; setup stays locked until the <a href="/disclaimer#ai">experimental notice</a> is accepted.</li>
+      <li><strong>Backups you can restore:</strong> daily database snapshots, plus encrypted off-server copies to S3, S3-compatible storage (R2, B2, Wasabi, MinIO) or Azure Blob. Retention now covers every history table.</li>
+      <li><strong>API tokens and OpenAPI:</strong> revocable, role-scoped tokens for the versioned <code>/api/v1</code>, with an OpenAPI 3.1 document generated from the same schemas the routes validate.</li>
+      <li><strong>Harder to attack:</strong> first-admin setup code, sign-in throttling without lockout, cross-site write refusal and an outbound URL guard, sessions ended on password change, master key as a file secret, read-only rootfs, dropped capabilities.</li>
+      <li><strong>Account &amp; access:</strong> editable account email, forgot password for opted-in users, and durable runs in a SQLite queue served by a separate argus-worker container.</li>
+    </ul>
+    <p class="hl-more"><a href="#v0-6-0">Full notes&nbsp;↓</a></p>
+  </article>
+  <article class="hl">
+    <p class="hl-tag">v0.5.0 · 2026-11-27</p>
     <h3>Automations, sign-in and HTTPS</h3>
     <ul>
       <li><strong>19 automations</strong> in the same catalog as the reports, in four solution packs. Audit first, Enforce on explicit confirmation, per-run change limit, before/after snapshots and one-click rollback.</li>
       <li><strong>Separate write-capable Entra app</strong> for automations; the reporting app stays read-only.</li>
-      <li><strong>Username + password sign-in</strong> on every page and API route (argon2id, lockout after 5 failures, 12-hour sessions).</li>
+      <li><strong>Username + password sign-in</strong> on every page and API route (argon2id, throttled failures, 12-hour sessions).</li>
       <li><strong>HTTPS inside the container</strong> with a self-signed certificate it renews, or your own.</li>
-      <li><strong><code>Group.ReadWrite.All</code> is now opt-in.</strong> The reporting app asks for read permissions plus <code>Mail.Send</code>.</li>
+      <li><strong><code>Group.ReadWrite.All</code> is opt-in.</strong> The reporting app asks for read permissions plus <code>Mail.Send</code>.</li>
       <li><strong>No silent failures:</strong> undeliverable jobs are saved paused, interrupted runs are never re-sent, failure alerts go out once per streak.</li>
       <li><strong>One shared report template</strong> with a visual composer and "Preview as" any report; reports, automations and templates share one plugin contract.</li>
     </ul>
@@ -120,11 +119,20 @@
   <div class="wrap cl-wrap">
     <h2 id="full-h" class="h2">Full release notes</h2>
     <div class="cl-list">
-<details class="cl-entry" id="unreleased" open>
-  <summary><h3>Unreleased (on main)</h3></summary>
+<details class="cl-entry" id="v0-6-0" open>
+  <summary><h3>v0.6.0 <span class="cl-date">2026-11-30</span></h3></summary>
   <div class="cl-body">
 <h4>Added</h4>
 <ul>
+<li><strong>Forgot password</strong> — password users an admin has opted in (Users page → "Allow
+  self-service password reset", off by default) can reset from the sign-in page: an 8-digit
+  code by email (once, 10 minutes, 5 tries), then a new password. All sessions are signed
+  out and a "password changed" email follows. Needs a sender mailbox. New column
+  <code>users.self_reset_enabled</code> (migration <code>0029</code>).</li>
+<li><strong>Account email</strong> — editable on the Users page (with "Pick from Entra ID"), under My
+  account (current password required) and at first-run setup. Changes are audited and the
+  old address is told. The saved email is now the only address Argus mails; the migration
+  copies it from email-shaped usernames.</li>
 <li><strong>AI investigations (experimental)</strong> — scheduled or on-demand AI agents that look into
   your tenant and report findings. Agents use read-only tools (the existing reports, Graph
   <code>GET</code> requests through their own read-only Entra app, and automation suggestions), submit
@@ -167,7 +175,9 @@
 <li><strong>Durable run queue and a separate worker</strong> — report, automation and AI investigation
   runs are now rows in a SQLite <code>run_queue</code> table, so a restart no longer loses queued
   runs. A worker claims runs with a short renewable lease; a run whose worker died is queued
-  again (up to 3 attempts, 2 for investigations). "Run now" jumps ahead of scheduled work,
+  again (up to 3 attempts, 2 for investigations). An Enforce run interrupted after entering
+  the write phase is not replayed: the policy is disabled for review, and confirmed changes
+  and unconfirmed actions remain visible in run history. "Run now" jumps ahead of scheduled work,
   one cron fire is queued once, and a fire missed during a deploy is caught up at worker
   start. <code>ARGUS_PROCESS_ROLE</code> is <code>all</code> (default, one process as before), <code>web</code> or <code>worker</code>;
   <code>bun run worker</code> starts the worker, and <code>docker-compose.yml</code> now runs <code>argus</code> plus

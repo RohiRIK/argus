@@ -5,7 +5,7 @@ This orphan branch contains only the site, no application code.
 
 - Plain HTML, CSS and a small JS file. No build step, no framework, no third-party requests.
 - Deployed on Vercel from this branch. Vercel Web Analytics (cookieless, first-party `/_vercel/insights/*`) is loaded on every page; enable it in the Vercel project under Analytics, or the script 404s harmlessly. Security headers and caching live in `vercel.json`.
-- Screenshots in `assets/` come from a local run of argus 5a35a11 (on `main` since PR #22) with seed data and a throwaway local admin (no tenant data). Page claims track `main`, except the "Next release" section and the unreleased changelog entry, which describe `dev`. Rebuild the changelog page with `python3 tools/build-changelog.py <argus>/CHANGELOG.md <ref>` (needs python-markdown).
+- Screenshots in `assets/` come from a local run of argus 085ea2b (`dev`, the v0.6.0 release state) with seed data and a throwaway local admin (no tenant data). Page claims track the v0.6.0 release. Rebuild the changelog page with `python3 tools/build-changelog.py <argus>/CHANGELOG.md` (needs python-markdown).
 - `disclaimer.html` is the legal disclaimer. The app's Settings → AI notice links to `/disclaimer#ai`, so keep that anchor.
 - Fonts: Inter (SIL OFL 1.1, see `fonts/OFL-LICENSE.txt`), self-hosted.
 
