@@ -42,10 +42,15 @@ export function asString(val: unknown, fallback = ""): string {
   return typeof val === "string" && val.trim() ? val.trim() : fallback;
 }
 
+/**
+ * Whole days since `iso`, or null when the date is unknown. Graph reports a never-set
+ * DateTimeOffset as "0001-01-01T00:00:00Z" (e.g. an Intune device that has never synced),
+ * so any pre-1970 date is treated as unknown. Callers must read null as "don't act".
+ */
 export function daysSinceIso(iso: string | null | undefined, nowMs = Date.now()): number | null {
   if (!iso) return null;
   const ts = Date.parse(iso);
-  if (Number.isNaN(ts)) return null;
+  if (Number.isNaN(ts) || ts < 0) return null;
   return Math.floor((nowMs - ts) / 86_400_000);
 }
 
