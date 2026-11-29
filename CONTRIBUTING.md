@@ -35,5 +35,6 @@ Use fake Graph responses for automated tests. For changes to automations, show w
 - Target **`dev`**. Keep the change focused, explain what changed and why, and list which checks you ran. Include screenshots with synthetic data for visible changes.
 - Call out migrations, new permissions, changes to data handling, or any effect on upgrade or rollback.
 - **`main` is the stable branch.** Maintainers promote tested changes from `dev` to `main` through a separate PR. Green checks on a `dev` PR don't replace the checks on the promotion PR.
+- Website-only changes (the public GitHub Pages site) go to the `website` branch, not `dev`.
 
 Contributions are made under the [MIT license](LICENSE).

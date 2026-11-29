@@ -1,6 +1,6 @@
 # Installing Argus
 
-Argus runs locally under Bun or in a single container via Docker Compose (x86_64 and ARM64). Both local and Docker flows are driven by the one-command installer.
+Argus runs locally under Bun or on two Docker Compose services (`argus` web, `argus-worker`, x86_64 and ARM64). Both local and Docker flows are driven by the one-command installer.
 
 ```bash
 ./install.sh              # local prod (Bun)      → http://localhost:8100
@@ -16,7 +16,7 @@ The installer is idempotent — re-running it is safe.
 ## For an AI agent
 
 ```text
-This repo is "Argus", a self-hosted Microsoft 365 reporting app (Bun + Next.js 16 + SQLite, single container).
+This repo is "Argus", a self-hosted Microsoft 365 reporting app (Bun + Next.js 16 + SQLite, two Compose services: web + worker).
 Read README.md, then run `./install.sh` for prod or `./install.sh dev` for an isolated dev instance (`http://localhost:8101`, `./data/argus-dev.db`).
 For containers run `./install.sh docker` or `./install.sh docker-dev`.
 The ONLY required secret is ARGUS_MASTER_KEY — install.sh generates it into .env automatically.
@@ -81,8 +81,9 @@ curl -s --cacert ./argus-cert.pem https://localhost:8100/api/health
 # Anonymous: {"success":true,"data":{"status":"healthy","timestamp":"..."}}
 
 # Full detail needs a signed-in session, or the machine key for scripts:
+ARGUS_KEY=$(docker exec argus bun run --silent auth:access-key)
 curl -s --cacert ./argus-cert.pem \
-  -H "Authorization: Bearer $(docker exec argus bun run --silent auth:access-key)" \
+  -H "Authorization: Bearer $ARGUS_KEY" \
   https://localhost:8100/api/health
 ```
 
@@ -179,7 +180,7 @@ the sign-in page and a minimal `/api/health` (status only).
 
 ```bash
 bun run auth:reset-password admin                    # local install
-docker exec argus bun run auth:reset-password admin  # Docker (argus-dev for the dev container)
+docker exec argus bun run auth:reset-password admin  # Docker prod container; substitute the dev container name for the dev stack
 ```
 
 Passwords are stored as argon2id hashes. Scripts and CI can still call the API with
