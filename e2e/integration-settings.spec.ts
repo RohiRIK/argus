@@ -37,7 +37,7 @@ test("integration cards separate configuration from health and open dedicated pa
   await page.getByRole("link", { name: "Set up Microsoft 365 Automation" }).click();
   await expect(page).toHaveURL(/\/settings\/integrations\/automation$/);
   await expect(page.getByTestId("deploy-automation-azure-btn")).toBeVisible();
-  await expect(page.getByTestId("automation-scope-active")).toBeChecked();
+  await expect(page.getByTestId("automation-scope-all")).toBeChecked();
 });
 
 test("old settings links still route to the right integration", async ({ page }) => {

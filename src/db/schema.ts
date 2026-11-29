@@ -474,6 +474,8 @@ export const automationActions = sqliteTable("automation_actions", {
   beforeState: text("before_state", { mode: "json" }).$type<Record<string, unknown>>().notNull().default({}),
   afterState: text("after_state", { mode: "json" }).$type<Record<string, unknown>>(),
   rollbackPayload: text("rollback_payload", { mode: "json" }).$type<AutomationRollbackSpec | null>(),
+  /** A tenant change Argus cannot undo (no rollbackPayload); shown as "Irreversible" in the plan and UI. */
+  irreversible: integer("irreversible", { mode: "boolean" }).notNull().default(false),
   errorMessage: text("error_message"),
   createdAt: text("created_at").notNull().default(nowIso),
 }, (t) => ({

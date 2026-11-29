@@ -191,6 +191,11 @@ export default async function AutomationRunPage({ params }: { params: Promise<{ 
                     <span className="text-sm font-medium text-fg">{a.targetLabel}</span>
                     <Badge>{a.targetType}</Badge>
                     <Badge>{a.actionType}</Badge>
+                    {a.irreversible && (
+                      <Badge className="border-danger/30 bg-danger/10 font-semibold uppercase tracking-wider text-danger" title="Argus cannot roll this change back" data-testid="action-irreversible">
+                        Irreversible
+                      </Badge>
+                    )}
                   </div>
                   <p className="mt-1.5 text-xs text-fg-muted">{a.reason}</p>
                   {a.errorMessage && <p className="mt-1 text-xs text-danger">{a.errorMessage}</p>}

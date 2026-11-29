@@ -24,6 +24,17 @@ export const auditDao = {
     return getDb().select().from(audit).orderBy(desc(audit.createdAt)).limit(limit).all();
   },
 
+  /** Newest entry for `action` whose detail matches `where`, or undefined. */
+  findLatest(action: string, where: (detail: Record<string, unknown>) => boolean = () => true): Audit | undefined {
+    return getDb()
+      .select()
+      .from(audit)
+      .where(eq(audit.action, action))
+      .orderBy(desc(audit.createdAt))
+      .all()
+      .find((row) => where(row.detail));
+  },
+
   /** Newest-first filtered by integration provider. */
   listForProvider(provider: string, limit = 20): Audit[] {
     return getDb()

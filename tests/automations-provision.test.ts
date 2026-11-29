@@ -1,7 +1,22 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { AutomationGraphTransport } from "@/services/automations/types";
 import type { GroupGraphClientLike } from "@/services/graph/groups";
-import { provisionAutomationParam } from "@/services/automations/provision";
+
+// Provisioning records the groups it creates in the audit log, so it needs a database.
+const dir = mkdtempSync(join(tmpdir(), "argus-provision-"));
+process.env.ARGUS_DB_PATH = join(dir, "test.db");
+process.env.ARGUS_MASTER_KEY = "0".repeat(64);
+const { runMigrations } = await import("../src/db/migrate");
+const { closeDb } = await import("../src/db/client");
+const { provisionAutomationParam } = await import("@/services/automations/provision");
+beforeAll(() => runMigrations());
+afterAll(() => {
+  closeDb();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 function deps(existing: unknown[]) {
   const posts: unknown[] = [];

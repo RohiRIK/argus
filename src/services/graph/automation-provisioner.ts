@@ -143,6 +143,25 @@ function toSnapshot(s: InternalAutomationDeploySession): AutomationDeploySnapsho
   };
 }
 
+/**
+ * Scope mode when the caller makes no choice. A new app gets every scope the catalog needs:
+ * on a fresh tenant no policy is active yet, so "active" would grant only the two baseline
+ * read scopes and every automation would need a second Global Admin consent. An upgrade
+ * defaults to "active": it only adds to the app's existing permissions, never removes.
+ */
+export function defaultScopeMode(mode: "create" | "upgrade"): "all" | "active" {
+  return mode === "create" ? "all" : "active";
+}
+
+/** Graph application permissions a deploy requests for `app`. */
+export function deployScopes(
+  app: EntraAppClient,
+  opts: { mode: "create" | "upgrade"; scopeMode?: "all" | "active" },
+): Promise<string[]> {
+  const scopeMode = opts.scopeMode ?? defaultScopeMode(opts.mode);
+  return app.requiredScopes({ activeOnly: scopeMode === "active" });
+}
+
 export async function startAutomationDeploySession(
   opts: {
     mode?: "create" | "upgrade";
@@ -207,7 +226,7 @@ export async function startAutomationDeploySession(
     },
     app,
     appName,
-    scopeMode: opts.scopeMode ?? "active",
+    scopeMode: opts.scopeMode ?? defaultScopeMode(mode),
     redirectUri,
     deviceCodeSecret: body.device_code,
     createdAtMs: now,
@@ -306,7 +325,7 @@ async function runAutomationProvisioningPipeline(
       throw new GraphStepError("Microsoft Graph service principal not found in tenant", graphSpRes.correlationId);
     }
 
-    const scopes = await app.requiredScopes({ activeOnly: session.scopeMode === "active" });
+    const scopes = await deployScopes(app, { mode: session.mode, scopeMode: session.scopeMode });
     const roles = mapScopesToRoleIds(graphSp.appRoles ?? [], scopes);
     const keyCredential = {
       type: "AsymmetricX509Cert",

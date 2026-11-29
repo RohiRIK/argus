@@ -266,7 +266,7 @@ export const automationActionsDao = {
   recordApplyOutcome(
     id: string,
     status: "applied" | "failed",
-    patch: Partial<Pick<AutomationAction, "afterState" | "errorMessage" | "rollbackPayload">>,
+    patch: Partial<Pick<AutomationAction, "afterState" | "errorMessage" | "rollbackPayload" | "irreversible">>,
   ): AutomationAction | undefined {
     return getDb().transaction((tx) => {
       const action = tx.update(automationActions).set({ status, ...patch })

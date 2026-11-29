@@ -37,7 +37,7 @@ import { templatesDao } from "@/db/dao/templates";
 import { AUTOMATION_TEMPLATE_TYPE } from "@/services/report-engine/automation-template";
 import { effectiveSender } from "@/services/graph/capabilities";
 import { deliveryPreflight } from "@/services/job-readiness";
-import { LEGACY_ENTRA_DEVICE_DELETE_ACTION, type AutomationGraphTransport } from "./types";
+import { LEGACY_ENTRA_DEVICE_DELETE_ACTION, type AutomationGraphTransport, type PlannedAutomationAction } from "./types";
 
 export interface EnforceLease {
   arm(runId: string): boolean;
@@ -69,6 +69,11 @@ export interface AutomationEngineDeps {
  * Defense-in-depth wrapper injected during `plan()`: guarantees a catalog plugin's
  * discovery phase can NEVER issue POST / PATCH / DELETE against Microsoft Graph.
  */
+/** A planned tenant change Argus has no rollback for. Report-only findings change nothing. */
+function isIrreversible(planned: PlannedAutomationAction): boolean {
+  return !planned.reportOnly && !planned.rollbackPayload;
+}
+
 function createReadOnlyPlanGuard(inner: AutomationGraphTransport): AutomationGraphTransport {
   const deny = (method: string) => () => {
     throw new Error(`Security violation: ${method} is forbidden during Automation plan() phase`);
@@ -196,6 +201,7 @@ export async function runAutomationPolicy(
           beforeState: planned.beforeState,
           afterState: planned.plannedAfterState ?? null,
           rollbackPayload: planned.rollbackPayload ?? null,
+          irreversible: isIrreversible(planned),
           errorMessage: planned.reportOnly ? null : "Halted by maxActionsPerRun circuit breaker",
           createdAt: now().toISOString(),
         });
@@ -230,6 +236,7 @@ export async function runAutomationPolicy(
           beforeState: planned.beforeState,
           afterState: planned.plannedAfterState ?? null,
           rollbackPayload: planned.rollbackPayload ?? null,
+          irreversible: isIrreversible(planned),
           createdAt: now().toISOString(),
         });
       }
@@ -237,6 +244,13 @@ export async function runAutomationPolicy(
         log(
           "warning",
           `AUDIT (Dry-Run) recorded ${planResult.actions.length} planned remediation item(s) without mutating Microsoft Graph.`,
+        );
+      }
+      const irreversibleCount = planResult.actions.filter(isIrreversible).length;
+      if (irreversibleCount > 0) {
+        log(
+          "warning",
+          `${irreversibleCount} planned change(s) are IRREVERSIBLE: Argus cannot roll them back after Enforce.`,
         );
       }
     } else {
@@ -287,6 +301,7 @@ export async function runAutomationPolicy(
           beforeState: planned.beforeState,
           afterState: null,
           rollbackPayload: planned.rollbackPayload ?? null,
+          irreversible: isIrreversible(planned),
           errorMessage: "Graph outcome not recorded. Verify the target in Microsoft 365 before retrying or restoring it.",
           createdAt: now().toISOString(),
         });
@@ -300,9 +315,11 @@ export async function runAutomationPolicy(
         totalLatencyMs += Math.round(performance.now() - applyStart);
         if (outcome.ok) {
           const { afterState, rollbackPayload } = outcome.value;
+          const finalRollback = rollbackPayload === undefined ? intent.rollbackPayload : rollbackPayload;
           const saved = automationActionsDao.recordApplyOutcome(intent.id, "applied", {
             afterState,
-            rollbackPayload: rollbackPayload === undefined ? intent.rollbackPayload : rollbackPayload,
+            rollbackPayload: finalRollback,
+            irreversible: !finalRollback,
             errorMessage: null,
           });
           if (!saved) throw new Error("Could not save the applied automation action.");
