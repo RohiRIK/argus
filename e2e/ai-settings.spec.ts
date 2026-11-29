@@ -33,3 +33,20 @@ test("AI setup dismisses the accepted notice and shows separate model and Entra 
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByTestId("ai-provider-form")).toHaveCount(0);
 });
+
+test("models load on their own once a key is entered; no Load models button", async ({ page }) => {
+  await page.route("**/api/ai/models", (route) =>
+    route.fulfill({ json: { success: true, data: [{ id: "model-a", label: "Model A" }, { id: "model-b", label: "Model B" }] } }));
+  await page.goto("/settings/ai");
+  await page.getByTestId("ai-add-connection").click();
+  await page.getByLabel("Provider", { exact: true }).selectOption("nvidia");
+  await expect(page.getByRole("button", { name: "Load models" })).toHaveCount(0);
+  await page.getByTestId("ai-key").fill("nvapi-test");
+  const model = page.getByTestId("ai-model");
+  await expect(model.locator("option")).toHaveCount(3);
+  await model.selectOption("model-b");
+  await expect(model).toHaveValue("model-b");
+  await page.getByRole("button", { name: "Enter a model ID instead" }).click();
+  await expect(page.getByTestId("ai-model")).toHaveValue("model-b");
+  await page.getByRole("button", { name: "Cancel" }).click();
+});
