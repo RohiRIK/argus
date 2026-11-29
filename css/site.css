@@ -183,10 +183,10 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; word-bre
 .final p { margin-top: 16px; color: var(--muted); font-size: 19px; }
 
 /* Footer */
-.footer { border-top: 1px solid var(--line); padding: 40px 0 56px; color: var(--muted); font-size: 14px; }
-.foot-inner { display: grid; gap: 8px; }
-.footer a { color: var(--bone); }
-.fine { font-size: 13px; opacity: .8; }
+.footer { border-top: 1px solid var(--line); padding: 18px 0; color: var(--muted); font-size: 14px; }
+.foot-inner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 24px; }
+.foot-links { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.foot-links a { display: inline-flex; align-items: center; min-height: 32px; color: var(--bone); }
 
 /* Automations */
 .badge-new { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: linear-gradient(90deg, var(--blue), var(--violet)); color: var(--ink); font-size: 11px; letter-spacing: .08em; vertical-align: 1px; }

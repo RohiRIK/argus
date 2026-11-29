@@ -23,3 +23,9 @@ python3 -m http.server -b 127.0.0.1 -d . 8090
 ## Editing rules
 
 Every claim on the page must be traceable to the Argus repository (README, INSTALL, docs, source). No invented metrics, customers or testimonials.
+
+## Website changes and branch protection
+
+Open website changes from a short-lived branch into `website`, not into the application's `dev` branch. Run `python3 tools/check-site.py` to check the shipped pages for duplicate IDs, broken local links and anchors, and missing assets. It runs offline and does not check third-party URLs. Review a Vercel Preview for visual changes when one is available.
+
+After a PR targeting `website` reports **Website checks** successfully, a repository admin can import `tools/protect-website.json` from **Settings → Rulesets → New ruleset → Import a ruleset**. Review the target (`website` only), the required check, and the repository-admin bypass (**For pull requests only**) before creating it. A file in Git does not activate the ruleset. If configuring it before the first successful CI run, require a PR and block deletion and force pushes first, then add **Website checks** separately once GitHub lists it as available.
