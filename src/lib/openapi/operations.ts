@@ -189,7 +189,8 @@ export const API_OPERATIONS: readonly ApiOperation[] = [
     operationId: "runAgent",
     tag: "Investigations",
     summary: "Start an AI investigation now",
-    description: "Returns the run as soon as it starts; poll the run for the result. 409 if already running.",
+    description:
+      'Asynchronous by design: an investigation can take minutes, so this returns the run record as soon as the worker has started it, normally with status "running". Poll GET /agents/runs/{runId} until status is "success", "failed" or "interrupted" to read the result. 409 if already queued or running.',
   },
   {
     method: "GET",
