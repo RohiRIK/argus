@@ -1,6 +1,5 @@
 import {
   activityRunsDao,
-  RUN_PAGE_MAX,
   type ActivityRunFilters,
 } from "@/db/dao/activity-runs";
 import { ok, fail } from "@/lib/api";

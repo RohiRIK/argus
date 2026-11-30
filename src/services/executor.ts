@@ -24,7 +24,6 @@ import {
   type WebhookTarget,
   type WebhookResult,
 } from "@/services/dispatch/webhook";
-import { vaultService } from "@/services/vault/vault";
 import { resolveOrganizationName } from "@/lib/org-name";
 import { ValidationError } from "@/lib/errors";
 import { deliveryPreflight } from "@/services/job-readiness";

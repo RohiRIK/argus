@@ -8,7 +8,6 @@ import { renderReport, renderSubject } from "@/services/report-engine/default-te
 import { buildSampleRenderInput } from "@/services/report-engine/preview-samples";
 import { liveEmailTransport } from "@/services/dispatch/email";
 import { buildTestSendEmail } from "@/services/dispatch/alerts";
-import { vaultService } from "@/services/vault/vault";
 import { resolveJobRecipients } from "@/services/graph/groups";
 import { resolveOrganizationName } from "@/lib/org-name";
 import { ok, fail } from "@/lib/api";

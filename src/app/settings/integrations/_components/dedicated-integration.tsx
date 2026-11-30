@@ -233,7 +233,7 @@ export function DedicatedIntegration({
       }
     }, waitMs);
     return () => clearTimeout(pollRef.current);
-  }, [deploySession, refreshState]);
+  }, [PROVIDER, deploySession, refreshState]);
 
   async function startDeploy(mode: "create" | "upgrade") {
     setDeployBusy(true);
