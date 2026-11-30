@@ -194,6 +194,16 @@
         <p>Runs are stored in SQLite, so a restart no longer drops them. A separate argus-worker container claims runs with a renewable lease, retries what was interrupted and catches up a fire missed during a deploy.</p>
       </article>
     </div>
+    <div class="auto-shots">
+      <figure class="frame">
+        <img src="/assets/shot-integrations.webp" alt="Argus Settings Integrations page listing Microsoft 365 Reporting, Microsoft 365 Automation and Microsoft 365 AI Agents as separate apps" width="1440" height="900" loading="lazy" decoding="async">
+        <figcaption>Three dedicated Entra ID apps: Reporting, Automation and AI Agents.</figcaption>
+      </figure>
+      <figure class="frame">
+        <img src="/assets/shot-backups.webp" alt="Argus Settings Backups page showing daily database snapshots and optional encrypted off-server copy to Amazon S3, S3-compatible storage or Azure Blob" width="1440" height="900" loading="lazy" decoding="async">
+        <figcaption>Local database snapshots and optional encrypted off-server copies.</figcaption>
+      </figure>
+    </div>
   </div>
 </section>
 
@@ -274,9 +284,9 @@
           <ul class="chips chips-warn"><li>Mail.Send</li><li>Group.ReadWrite.All (opt-in)</li></ul>
         </details>
         <details class="perms">
-          <summary>Automation app: up to 26 permissions</summary>
+          <summary>Automation app: up to 25 permissions</summary>
           <ul class="chips chips-warn">
-            <li>Application.Read.All</li><li>Application.ReadWrite.All</li><li>AuditLog.Read.All</li><li>DelegatedPermissionGrant.ReadWrite.All</li><li>Device.Read.All</li><li>Device.ReadWrite.All</li><li>DeviceManagementManagedDevices.PrivilegedOperations.All</li><li>DeviceManagementManagedDevices.Read.All</li><li>DeviceManagementManagedDevices.ReadWrite.All</li><li>Directory.Read.All</li><li>Group.Create</li><li>Group.Read.All</li><li>Group.ReadWrite.All</li><li>GroupMember.ReadWrite.All</li><li>IdentityRiskyServicePrincipal.ReadWrite.All</li><li>IdentityRiskyUser.ReadWrite.All</li><li>MailboxSettings.ReadWrite</li><li>Organization.Read.All</li><li>Policy.Read.All</li><li>Policy.ReadWrite.Authorization</li><li>Policy.ReadWrite.ConditionalAccess</li><li>RoleManagement.ReadWrite.Directory</li><li>User-LifeCycleInfo.Read.All</li><li>User.Read.All</li><li>User.ReadWrite.All</li><li>User.RevokeSessions.All</li>
+            <li>Application.Read.All</li><li>Application.ReadWrite.All</li><li>AuditLog.Read.All</li><li>DelegatedPermissionGrant.ReadWrite.All</li><li>Device.Read.All</li><li>DeviceManagementManagedDevices.PrivilegedOperations.All</li><li>DeviceManagementManagedDevices.Read.All</li><li>DeviceManagementManagedDevices.ReadWrite.All</li><li>Directory.Read.All</li><li>Group.Create</li><li>Group.Read.All</li><li>Group.ReadWrite.All</li><li>GroupMember.ReadWrite.All</li><li>IdentityRiskyServicePrincipal.ReadWrite.All</li><li>IdentityRiskyUser.ReadWrite.All</li><li>MailboxSettings.ReadWrite</li><li>Organization.Read.All</li><li>Policy.Read.All</li><li>Policy.ReadWrite.Authorization</li><li>Policy.ReadWrite.ConditionalAccess</li><li>RoleManagement.ReadWrite.Directory</li><li>User-LifeCycleInfo.Read.All</li><li>User.Read.All</li><li>User.ReadWrite.All</li><li>User.RevokeSessions.All</li>
           </ul>
         </details>
         <p class="more"><a href="https://github.com/RohiRIK/argus/blob/main/docs/01-Architecture/SECURITY.md">Security docs&nbsp;→</a></p>
@@ -345,7 +355,7 @@ When it's up, open https://localhost:8100, create the admin account, and confirm
       <details><summary>Is Argus a SaaS?</summary><p>No. You run it yourself. The UI, scheduler, SQLite database and worker run on your infrastructure, in one container or as a web and a worker container, behind its own sign-in.</p></details>
       <details><summary>What does it cost?</summary><p>Nothing. Argus is MIT licensed. Some reports need Microsoft licences (Entra ID P1/P2, Intune) for the underlying data.</p></details>
       <details><summary>Can Argus change my tenant?</summary><p>Reports never do. Changes come only from automations you set up, through a separate write-capable app. Every policy starts in Audit, Enforce needs an explicit confirmation, and reversible changes can be rolled back.</p></details>
-      <details><summary>What permissions does it ask for?</summary><p>The reporting app asks for 15 read permissions plus <code>Mail.Send</code>; <code>Group.ReadWrite.All</code> is opt-in. The automation app asks only for what your chosen automations need. Both lists are in the <a href="#security">Security section</a>.</p></details>
+      <details><summary>What permissions does it ask for?</summary><p>The reporting app asks for 15 read permissions plus <code>Mail.Send</code>; <code>Group.ReadWrite.All</code> is opt-in. A new automation app deploy requests all 19 automations' scopes by default (with an option to limit to active policies); upgrades keep active-policy scopes. Both lists are in the <a href="#security">Security section</a>.</p></details>
       <details><summary>Does it email on every run?</summary><p>Only if you want it to. Each job has a rule (always, threshold, change, anomaly, new items or metric delta), and maintenance windows mute runs.</p></details>
       <details><summary>Where is my data stored?</summary><p>In a SQLite database in the container's data volume. Integration credentials are encrypted with AES-256-GCM; report data stays on your host apart from the emails and webhooks you configure.</p></details>
       <details><summary>Can I monitor several tenants?</summary><p>One Argus instance connects to one tenant. Run one instance per tenant.</p></details>
