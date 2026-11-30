@@ -12,14 +12,14 @@
 <meta property="og:site_name" content="Argus">
 <meta property="og:url" content="https://argus.rohi-lab.org/">
 <meta property="og:title" content="Argus: the all-seeing eye for your Microsoft 365 tenant">
-<meta property="og:description" content="Scheduled Microsoft 365 reports and audit-first automations with rollback. Self-hosted, one container, MIT.">
+<meta property="og:description" content="Scheduled Microsoft 365 reports and audit-first automations with rollback. Self-hosted in Docker, MIT.">
 <meta property="og:image" content="https://argus.rohi-lab.org/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Argus: the all-seeing eye for your Microsoft 365 tenant">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Argus: the all-seeing eye for your Microsoft 365 tenant">
-<meta name="twitter:description" content="Scheduled Microsoft 365 reports and audit-first automations with rollback. Self-hosted, one container, MIT.">
+<meta name="twitter:description" content="Scheduled Microsoft 365 reports and audit-first automations with rollback. Self-hosted in Docker, MIT.">
 <meta name="twitter:image" content="https://argus.rohi-lab.org/og.png">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -60,7 +60,7 @@
     <div class="hero-copy">
       <p class="kicker">Open source · Self-hosted Microsoft 365 reporting &amp; automation</p>
       <h1>The all-seeing eye for your <span class="grad">Microsoft&nbsp;365</span> tenant.</h1>
-      <p class="lede">Argus runs scheduled Microsoft Graph reports (sign-in failures, inactive guests, expiring app secrets, license waste and more) and emails your team when your rules match. When a report finds a problem, Argus automations can fix it: Audit first, Enforce when you say so, roll back if needed. One Docker container on your own infrastructure.</p>
+      <p class="lede">Argus runs scheduled Microsoft Graph reports (sign-in failures, inactive guests, expiring app secrets, license waste and more) and emails your team when your rules match. When a report finds a problem, Argus automations can fix it: Audit first, Enforce when you say so, roll back if needed. Runs in Docker on your own infrastructure: one container, or a web and a worker container with Compose.</p>
       <div class="cta">
         <a class="btn btn-primary" href="https://github.com/RohiRIK/argus">
           <svg aria-hidden="true" viewBox="0 0 16 16" width="18" height="18"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.530 5.47 7.590.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.640-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
@@ -68,9 +68,9 @@
         </a>
         <a class="btn btn-ghost" href="#quick-start">Quick start <span aria-hidden="true">→</span></a>
       </div>
-      <a class="whats-new" href="/changelog"><span class="wn-tag">v0.5.0</span><span class="wn-text">Automations with Audit, Enforce and rollback, plus sign-in and HTTPS. Next: AI investigations, backups, API tokens</span><span class="wn-arrow" aria-hidden="true">→</span></a>
+      <a class="whats-new" href="/changelog"><span class="wn-tag">v0.6.0</span><span class="wn-text">AI investigations, encrypted backups, API tokens with OpenAPI, and a hardened container.</span><span class="wn-arrow" aria-hidden="true">→</span></a>
       <ul class="trust" aria-label="Project facts">
-        <li>MIT licensed</li><li>26 reports</li><li>19 automations</li><li>One container</li><li>amd64 + arm64 images</li><li>v0.5.0</li>
+        <li>MIT licensed</li><li>26 reports</li><li>19 automations</li><li>Self-hosted in Docker</li><li>amd64 + arm64 images</li><li>v0.6.0</li>
       </ul>
     </div>
     <div class="hero-art">
@@ -127,7 +127,7 @@
 
 <section class="section" id="automations" aria-labelledby="auto-h">
   <div class="wrap">
-    <p class="eyebrow">Automations <span class="badge-new">New</span></p>
+    <p class="eyebrow">Automations</p>
     <h2 id="auto-h" class="h2">Find it, then fix it, with guardrails</h2>
     <p class="intro">19 built-in automations act on what the reports find. They run through a <strong>separate, write-capable Entra app</strong>, so the reporting app never changes your tenant.</p>
     <ol class="modes">
@@ -141,7 +141,7 @@
         <figcaption>Each automation shows its risk, schedule and the report it builds on.</figcaption>
       </figure>
       <figure class="frame">
-        <img src="/assets/shot-automation-detail.webp" alt="Automation detail: Break-Glass Conditional Access Exclusion Guardrail with its required write permissions and parameters" width="508" height="900" loading="lazy" decoding="async">
+        <img src="/assets/shot-automation-detail.webp" alt="Automation detail: Break-Glass Conditional Access Exclusion Guardrail with its required write permissions and parameters" width="512" height="900" loading="lazy" decoding="async">
         <figcaption>Exact Graph permissions per automation.</figcaption>
       </figure>
     </div>
@@ -156,24 +156,53 @@
       <li>Exclusion lists on every automation that touches users. Put break-glass and service accounts there.</li>
       <li>AD-synced users and dynamic or on-prem groups are skipped, because they can't be changed from the cloud.</li>
       <li>Changing an enforcing policy's settings sends it back to Audit. Enforce is recorded with the signed-in user.</li>
+      <li>Stale Entra devices are listed but never deleted; irreversible changes are labelled before Enforce, and every group removal can be rolled back.</li>
       <li>One run per policy at a time, with the same email templates, audit trail and restart handling as reports.</li>
     </ul>
     <p class="note"><a href="https://github.com/RohiRIK/argus/blob/main/docs/04-Guides/automations.md">Automations guide&nbsp;→</a></p>
   </div>
 </section>
 
-<section class="section" id="next" aria-labelledby="next-h">
+<section class="section alt" aria-labelledby="whatsnew-h">
   <div class="wrap">
-    <p class="eyebrow">Next release <span class="badge-new">On dev</span></p>
-    <h2 id="next-h" class="h2">What is coming after v0.5.0</h2>
-    <p class="intro">These features are merged on the <code>dev</code> branch and are not in a tagged release yet. Details are in the <a href="/changelog#unreleased">changelog</a>.</p>
+    <p class="eyebrow">v0.6.0 · 2026-11-30</p>
+    <h2 id="whatsnew-h" class="h2">What's new in v0.6.0</h2>
+    <p class="intro">AI investigations, backups you can restore, API tokens with an OpenAPI spec, and a hardened container. Full notes in the <a href="/changelog#v0-6-0">changelog</a>.</p>
     <div class="grid-3 features">
-      <article class="card"><h3>AI investigations (experimental)</h3><p>Scheduled or on-demand agents read your reports and Graph data through a separate read-only Entra app and email their findings. Anything they suggest is a proposal; an admin approves it into an Audit-mode automation. Setup stays locked until you accept the <a href="/disclaimer#ai">experimental notice</a>.</p></article>
-      <article class="card"><h3>Bring your own model</h3><p>Saved model connections with a default and a per-investigation override. Anthropic, OpenAI, Gemini, Azure OpenAI, OpenRouter, Ollama, Groq, Mistral, xAI, DeepSeek and more, with live model lists. Keys live in the vault.</p></article>
-      <article class="card"><h3>Backups you can restore</h3><p>A daily snapshot of the whole database, plus one before every migration. Optional encrypted copies to S3, S3-compatible storage or Azure Blob with write-only credentials. Retention now covers every history table.</p></article>
-      <article class="card"><h3>Durable queue and worker</h3><p>Runs are stored in SQLite, so a restart no longer drops them. A separate worker container claims runs with a renewable lease, retries what was interrupted and catches up a fire missed during a deploy.</p></article>
-      <article class="card"><h3>API tokens and OpenAPI</h3><p>Revocable, role-scoped tokens for a versioned <code>/api/v1</code>, with an OpenAPI 3.1 document generated from the same schemas the routes validate. Tokens never reach users, the vault or settings.</p></article>
-      <article class="card"><h3>Harder to attack</h3><p>A setup code for the first admin, sign-in throttling instead of lockout, a cross-site write guard, an outbound URL guard for webhooks and AI endpoints, sessions ended on password change, and a read-only, slimmer container with the master key as a file secret.</p></article>
+      <article class="card">
+        <h3>AI investigations (experimental)</h3>
+        <p>Read-only agents inspect your tenant through their own Entra app and email their findings. Anything they suggest is a proposal: an admin approves it into an Audit-mode automation. Providers range from Anthropic and OpenAI to local Ollama, and setup stays locked until the <a href="/disclaimer#ai">experimental notice</a> is accepted.</p>
+      </article>
+      <article class="card">
+        <h3>Backups you can restore</h3>
+        <p>A daily snapshot of the whole database, plus one before every migration. Optional encrypted copies to Amazon S3, Cloudflare R2, Backblaze B2, Wasabi, MinIO or Azure Blob with write-only credentials. Retention now covers every history table.</p>
+      </article>
+      <article class="card">
+        <h3>API tokens and OpenAPI</h3>
+        <p>Revocable, role-scoped tokens (<code>argus_pat_…</code>) for the versioned <code>/api/v1</code>. <code>GET /api/v1/openapi.json</code> returns an OpenAPI 3.1 document built from the same Zod schemas the routes validate.</p>
+      </article>
+      <article class="card">
+        <h3>Harder to attack</h3>
+        <p>A setup code for the first admin account, sign-in throttling without lockout, cross-site write refusal and an outbound URL guard, sessions ended on password change, the master key as a file secret, read-only rootfs and dropped capabilities.</p>
+      </article>
+      <article class="card">
+        <h3>Editable email, forgot password</h3>
+        <p>Account email is editable (with "Pick from Entra ID") and is now the only address Argus mails. Opted-in users can reset a forgotten password with an 8-digit code sent by email.</p>
+      </article>
+      <article class="card">
+        <h3>Durable queue and worker</h3>
+        <p>Runs are stored in SQLite, so a restart no longer drops them. A separate argus-worker container claims runs with a renewable lease, retries what was interrupted and catches up a fire missed during a deploy.</p>
+      </article>
+    </div>
+    <div class="auto-shots">
+      <figure class="frame">
+        <img src="/assets/shot-integrations.webp" alt="Argus Settings Integrations page listing Microsoft 365 Reporting, Microsoft 365 Automation and Microsoft 365 AI Agents as separate apps" width="1440" height="900" loading="lazy" decoding="async">
+        <figcaption>Three dedicated Entra ID apps: Reporting, Automation and AI Agents.</figcaption>
+      </figure>
+      <figure class="frame">
+        <img src="/assets/shot-backups.webp" alt="Argus Settings Backups page showing daily database snapshots and optional encrypted off-server copy to Amazon S3, S3-compatible storage or Azure Blob" width="1440" height="900" loading="lazy" decoding="async">
+        <figcaption>Local database snapshots and optional encrypted off-server copies.</figcaption>
+      </figure>
     </div>
   </div>
 </section>
@@ -234,7 +263,7 @@
     <h2 id="security-h" class="h2">Your tenant, your host, your keys</h2>
     <div class="sec-grid">
       <ul class="sec-list">
-        <li><h3>Sign-in on every page.</h3><p>Every page and API route needs a signed-in user, except the sign-in page and a status-only health check. The admin account is created on first visit (open for 30 minutes after start); passwords are argon2id hashes, five failures lock a username for 15 minutes, and sessions last 12 hours.</p></li>
+        <li><h3>Sign-in on every page.</h3><p>Every page and API route needs a signed-in user, except the sign-in page and a status-only health check. The admin account is created on first visit (protected by a setup code printed in the container log); passwords are argon2id hashes, repeated failures are throttled per address and username without locking anyone out, sessions last 12 hours and end on password change.</p></li>
         <li><h3>HTTPS in the container.</h3><p>The image serves HTTPS on port 8100 with a self-signed certificate it generates and renews, or your own certificate. The app itself listens only on loopback inside the container.</p></li>
         <li><h3>Read-only reports, separate write app.</h3><p>Reports use app-only Graph access with a local X.509 certificate (RS256 client assertion) or a client secret. Automations use their own Entra app, so write rights stay out of the reporting path.</p></li>
         <li><h3>Encrypted vault, one secret.</h3><p>Credentials are stored AES-256-GCM encrypted in SQLite. <code>ARGUS_MASTER_KEY</code> is the only required variable; the installer writes it to <code>.env</code>, so back it up and restrict access.</p></li>
@@ -255,9 +284,9 @@
           <ul class="chips chips-warn"><li>Mail.Send</li><li>Group.ReadWrite.All (opt-in)</li></ul>
         </details>
         <details class="perms">
-          <summary>Automation app: up to 26 permissions</summary>
+          <summary>Automation app: up to 25 permissions</summary>
           <ul class="chips chips-warn">
-            <li>Application.Read.All</li><li>Application.ReadWrite.All</li><li>AuditLog.Read.All</li><li>DelegatedPermissionGrant.ReadWrite.All</li><li>Device.Read.All</li><li>Device.ReadWrite.All</li><li>DeviceManagementManagedDevices.PrivilegedOperations.All</li><li>DeviceManagementManagedDevices.Read.All</li><li>DeviceManagementManagedDevices.ReadWrite.All</li><li>Directory.Read.All</li><li>Group.Create</li><li>Group.Read.All</li><li>Group.ReadWrite.All</li><li>GroupMember.ReadWrite.All</li><li>IdentityRiskyServicePrincipal.ReadWrite.All</li><li>IdentityRiskyUser.ReadWrite.All</li><li>MailboxSettings.ReadWrite</li><li>Organization.Read.All</li><li>Policy.Read.All</li><li>Policy.ReadWrite.Authorization</li><li>Policy.ReadWrite.ConditionalAccess</li><li>RoleManagement.ReadWrite.Directory</li><li>User-LifeCycleInfo.Read.All</li><li>User.Read.All</li><li>User.ReadWrite.All</li><li>User.RevokeSessions.All</li>
+            <li>Application.Read.All</li><li>Application.ReadWrite.All</li><li>AuditLog.Read.All</li><li>DelegatedPermissionGrant.ReadWrite.All</li><li>Device.Read.All</li><li>DeviceManagementManagedDevices.PrivilegedOperations.All</li><li>DeviceManagementManagedDevices.Read.All</li><li>DeviceManagementManagedDevices.ReadWrite.All</li><li>Directory.Read.All</li><li>Group.Create</li><li>Group.Read.All</li><li>Group.ReadWrite.All</li><li>GroupMember.ReadWrite.All</li><li>IdentityRiskyServicePrincipal.ReadWrite.All</li><li>IdentityRiskyUser.ReadWrite.All</li><li>MailboxSettings.ReadWrite</li><li>Organization.Read.All</li><li>Policy.Read.All</li><li>Policy.ReadWrite.Authorization</li><li>Policy.ReadWrite.ConditionalAccess</li><li>RoleManagement.ReadWrite.Directory</li><li>User-LifeCycleInfo.Read.All</li><li>User.Read.All</li><li>User.ReadWrite.All</li><li>User.RevokeSessions.All</li>
           </ul>
         </details>
         <p class="more"><a href="https://github.com/RohiRIK/argus/blob/main/docs/01-Architecture/SECURITY.md">Security docs&nbsp;→</a></p>
@@ -305,7 +334,7 @@ docker run -d --name argus -p 8100:8100 \
       </div>
       <div class="code-block wide">
         <div class="code-head"><span>Or let your AI coding agent do it</span><button class="copy" type="button" data-copy="qs3">Copy</button></div>
-        <pre id="qs3"><code>This repo is "Argus", a self-hosted Microsoft 365 reporting app (Bun + Next.js 16 + SQLite, single container).
+        <pre id="qs3"><code>This repo is "Argus", a self-hosted Microsoft 365 reporting app (Bun + Next.js 16 + SQLite, Docker).
 Read README.md, then run `./install.sh docker`.
 The ONLY required secret is ARGUS_MASTER_KEY; install.sh generates it into .env.
 When it's up, open https://localhost:8100, create the admin account, and confirm GET /api/health is healthy.</code></pre>
@@ -323,10 +352,10 @@ When it's up, open https://localhost:8100, create the admin account, and confirm
       <h2 id="faq-h" class="h2">Questions admins ask</h2>
     </div>
     <div class="faq">
-      <details><summary>Is Argus a SaaS?</summary><p>No. You run it yourself. The UI, scheduler, SQLite database and worker live in one container on your infrastructure, behind its own sign-in.</p></details>
+      <details><summary>Is Argus a SaaS?</summary><p>No. You run it yourself. The UI, scheduler, SQLite database and worker run on your infrastructure, in one container or as a web and a worker container, behind its own sign-in.</p></details>
       <details><summary>What does it cost?</summary><p>Nothing. Argus is MIT licensed. Some reports need Microsoft licences (Entra ID P1/P2, Intune) for the underlying data.</p></details>
       <details><summary>Can Argus change my tenant?</summary><p>Reports never do. Changes come only from automations you set up, through a separate write-capable app. Every policy starts in Audit, Enforce needs an explicit confirmation, and reversible changes can be rolled back.</p></details>
-      <details><summary>What permissions does it ask for?</summary><p>The reporting app asks for 15 read permissions plus <code>Mail.Send</code>; <code>Group.ReadWrite.All</code> is opt-in. The automation app asks only for what your chosen automations need. Both lists are in the <a href="#security">Security section</a>.</p></details>
+      <details><summary>What permissions does it ask for?</summary><p>The reporting app asks for 15 read permissions plus <code>Mail.Send</code>; <code>Group.ReadWrite.All</code> is opt-in. A new automation app deploy requests all 19 automations' scopes by default (with an option to limit to active policies); upgrades keep active-policy scopes. Both lists are in the <a href="#security">Security section</a>.</p></details>
       <details><summary>Does it email on every run?</summary><p>Only if you want it to. Each job has a rule (always, threshold, change, anomaly, new items or metric delta), and maintenance windows mute runs.</p></details>
       <details><summary>Where is my data stored?</summary><p>In a SQLite database in the container's data volume. Integration credentials are encrypted with AES-256-GCM; report data stays on your host apart from the emails and webhooks you configure.</p></details>
       <details><summary>Can I monitor several tenants?</summary><p>One Argus instance connects to one tenant. Run one instance per tenant.</p></details>
