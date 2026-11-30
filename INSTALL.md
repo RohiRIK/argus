@@ -172,7 +172,7 @@ the sign-in page and a minimal `/api/health` (status only).
   but not on link-local addresses.
 - **Forgot password on the sign-in page:** for password users with an email whom an admin
   allowed (**Users → Allow self-service password reset**, off by default). Needs a sender
-  mailbox (**Settings → Integrations**). Argus emails an 8-digit code (once, 10 minutes,
+  mailbox (**Settings → Integrations**). Argus emails an 8-digit code (to the recovery email if one is set; once, 10 minutes,
   5 tries; 5 requests per hour per username, 20 per address), then asks for a new password.
   Whoever controls that mailbox can reset the password. A restart cancels pending resets.
 - **Forgot the password:** on the host, set a new random password (it also creates the

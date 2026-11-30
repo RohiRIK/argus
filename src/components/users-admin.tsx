@@ -1,66 +1,34 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Button, Card, CardContent, CardHeader, CardTitle, Input, Label, Segmented, Select } from "@/components/ui/primitives";
+import { Button, Card, CardContent, CardHeader, CardTitle, Input, Segmented } from "@/components/ui/primitives";
 import { RelativeTime } from "@/components/ui/relative-time";
-import { ROLES, ROLE_DESCRIPTION, ROLE_LABEL, type Role } from "@/lib/auth/roles";
+import { ROLE_LABEL } from "@/lib/auth/roles";
 import { useCurrentUser } from "@/lib/use-current-user";
 import { cn } from "@/lib/utils";
+import { AddUser } from "./users/add-user";
+import { NoticeBanner } from "./users/notice-banner";
+import { UserAvatar } from "./users/user-avatar";
+import { UserPanel } from "./users/user-panel";
+import { STATUS_META, call, statusOf, type CallResult, type Notice, type UserRow } from "./users/types";
 
-interface UserRow {
-  id: string;
-  username: string;
-  role: Role;
-  disabledAt: string | null;
-  authSource: "local" | "entra";
-  displayName: string | null;
-  email: string | null;
-  lastLoginAt: string | null;
-  invitedAt: string | null;
-  selfResetEnabled: boolean;
-}
+type Filter = "all" | "admins" | "disabled";
 
-type Notice = { tone: "ok" | "warn" | "error"; text: string } | null;
-
-type MailResult = { emailSent: boolean; emailError?: string };
-
-/** Tell the admin whether the email went out, without ever showing a password. */
-function mailNotice(r: MailResult | undefined, sent: string, what: string): Notice {
-  return r?.emailSent
-    ? { tone: "ok", text: sent }
-    : { tone: "warn", text: `${what}, but the email wasn't sent: ${r?.emailError ?? "unknown error"}` };
-}
-
-type Status = "active" | "invited" | "disabled";
-
-function statusOf(u: UserRow): Status {
-  if (u.disabledAt) return "disabled";
-  if (u.authSource === "entra" && !u.lastLoginAt) return "invited";
-  return "active";
-}
-
-const STATUS_META: Record<Status, { label: string; cls: string }> = {
-  active: { label: "Active", cls: "border-success/30 text-success" },
-  invited: { label: "Invited", cls: "border-info/30 text-info" },
-  disabled: { label: "Disabled", cls: "border-border text-fg-muted" },
+const FILTERS: Record<Filter, { label: string; match: (u: UserRow) => boolean }> = {
+  all: { label: "All", match: () => true },
+  admins: { label: "Admins", match: (u) => u.role === "admin" },
+  disabled: { label: "Disabled", match: (u) => Boolean(u.disabledAt) },
 };
 
-async function call(url: string, init?: RequestInit): Promise<{ ok: boolean; data?: unknown; message?: string }> {
-  const res = await fetch(url, { ...init, headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
-  const b = await res.json().catch(() => ({}));
-  if (b.success) return { ok: true, data: b.data };
-  const field = b.error?.fields ? (Object.values(b.error.fields)[0] as string) : undefined;
-  return { ok: false, message: field ?? b.error?.message ?? `Request failed (${res.status})` };
-}
-
-/** Users page (/users, admin): one table of everyone who can sign in, with their role. */
+/** Users page (/users, admin): who can sign in. Click a person to manage them in the side panel. */
 export function UsersAdmin() {
   const me = useCurrentUser();
   const [users, setUsers] = useState<UserRow[] | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [adding, setAdding] = useState(false);
-  const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
-  const [editingEmail, setEditingEmail] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
   // Whether Argus has a mailbox to send reset codes and one-time passwords from.
   const [canMail, setCanMail] = useState(true);
 
@@ -90,12 +58,21 @@ export function UsersAdmin() {
     );
   }
 
-  async function act(fn: () => Promise<{ ok: boolean; data?: unknown; message?: string }>, success: string) {
+  async function act(fn: () => Promise<CallResult>, success: string) {
     const r = await fn();
     setNotice(r.ok ? { tone: "ok", text: success } : { tone: "error", text: r.message ?? "Failed" });
     if (r.ok) await load();
     return r;
   }
+
+  const all = users ?? [];
+  const term = query.trim().toLowerCase();
+  const shown = all.filter(
+    (u) =>
+      FILTERS[filter].match(u) &&
+      [u.username, u.displayName, u.email, u.recoveryEmail].some((v) => v?.toLowerCase().includes(term)),
+  );
+  const open = all.find((u) => u.id === selected);
 
   return (
     <Card data-testid="users-admin">
@@ -128,467 +105,125 @@ export function UsersAdmin() {
           </p>
         )}
 
-        {notice && (
-          <div
-            role="status"
-            data-testid="users-notice"
-            className={cn(
-              "rounded-lg border px-3 py-2 text-xs",
-              notice.tone === "ok" && "border-success/30 bg-success/5 text-fg",
-              notice.tone === "warn" && "border-warning/30 bg-warning/5 text-fg",
-              notice.tone === "error" && "border-danger/30 bg-danger/5 text-danger",
-            )}
-          >
-            {notice.text}
-          </div>
-        )}
+        {/* While the panel is open it shows the notice itself (the dialog covers the page). */}
+        {!open && <NoticeBanner notice={notice} />}
 
-        <div className="overflow-hidden rounded-lg border border-border/60">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Segmented<Filter>
+            options={(Object.keys(FILTERS) as Filter[]).map((f) => ({
+              value: f,
+              label: `${FILTERS[f].label} ${all.filter(FILTERS[f].match).length}`,
+            }))}
+            value={filter}
+            onChange={setFilter}
+            testIdPrefix="users-filter-"
+          />
+          <Input
+            type="search"
+            aria-label="Search users"
+            placeholder="Search name or email…"
+            className="h-8 w-full py-0 text-xs sm:w-64"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+
+        <div className="overflow-x-auto rounded-lg border border-border/60">
           <table className="w-full text-sm" data-testid="users-table">
-            <thead className="bg-surface-2/50 text-left text-[11px] uppercase tracking-wider text-fg-muted">
+            <thead className="whitespace-nowrap bg-surface-2/50 text-left text-[11px] uppercase tracking-wider text-fg-muted">
               <tr>
                 <th className="px-3 py-2 font-medium">User</th>
+                <th className="hidden px-3 py-2 font-medium sm:table-cell">Email</th>
                 <th className="px-3 py-2 font-medium">Role</th>
-                <th className="px-3 py-2 font-medium">Status</th>
-                <th className="px-3 py-2 font-medium">Last sign-in</th>
+                <th className="hidden px-3 py-2 font-medium md:table-cell">Self reset</th>
+                <th className="hidden px-3 py-2 font-medium md:table-cell">Last sign-in</th>
                 <th className="px-3 py-2" />
               </tr>
             </thead>
             <tbody className="divide-y divide-border/40">
-              {(users ?? []).map((u) => {
-                const self = u.username === me.username;
-                const status = statusOf(u);
-                const name = u.displayName ?? u.username;
-                const resetBlocked = !u.email ? "Add an email first" : !canMail ? "Set up a sender mailbox first" : null;
-                return (
-                  <tr key={u.id} data-testid={`user-row-${u.username}`}>
-                    <td className="px-3 py-2.5">
-                      <div className="font-medium text-fg">
-                        {name}
-                        {self && <span className="ml-2 text-[11px] font-normal text-fg-muted">(you)</span>}
-                      </div>
-                      <div className="text-[11px] text-fg-muted">
-                        {u.email ?? (u.authSource === "entra" ? u.username : "No email")} ·{" "}
-                        {u.authSource === "entra" ? "Microsoft" : "Password"}
-                        {u.authSource === "local" && (
-                          <button
-                            type="button"
-                            className="ml-2 font-medium text-primary hover:underline"
-                            data-testid={`user-email-edit-${u.username}`}
-                            onClick={() => setEditingEmail(editingEmail === u.id ? null : u.id)}
-                          >
-                            {editingEmail === u.id ? "Cancel" : "Edit email"}
-                          </button>
-                        )}
-                      </div>
-                      {editingEmail === u.id && (
-                        <EmailEditor
-                          current={u.email ?? ""}
-                          onSave={async (email) => {
-                            const r = await act(
-                              () => call(`/api/users/${u.id}`, { method: "PATCH", body: JSON.stringify({ email }) }),
-                              `Email of ${name} saved.`,
-                            );
-                            if (r.ok) setEditingEmail(null);
-                          }}
-                        />
-                      )}
-                      {u.authSource === "local" && (
-                        <label className="mt-1.5 flex items-center gap-2 text-[11px] text-fg">
-                          <input
-                            type="checkbox"
-                            className="h-3.5 w-3.5 accent-[hsl(var(--primary))]"
-                            data-testid={`user-self-reset-${u.username}`}
-                            checked={u.selfResetEnabled}
-                            onChange={(e) => {
-                              const on = e.target.checked;
-                              void act(
-                                () =>
-                                  call(`/api/users/${u.id}`, {
-                                    method: "PATCH",
-                                    body: JSON.stringify({ selfResetEnabled: on }),
-                                  }),
-                                `Self-service password reset turned ${on ? "on" : "off"} for ${name}.`,
-                              );
-                            }}
-                          />
-                          Allow self-service password reset
-                        </label>
-                      )}
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <Select
-                        aria-label={`Role for ${u.username}`}
-                        title={ROLE_DESCRIPTION[u.role]}
-                        data-testid={`user-role-${u.username}`}
-                        value={u.role}
-                        onChange={(e) =>
-                          void act(
-                            () => call(`/api/users/${u.id}`, { method: "PATCH", body: JSON.stringify({ role: e.target.value }) }),
-                            `${name} is now ${ROLE_LABEL[e.target.value as Role]}.`,
-                          )
-                        }
-                        className="h-8 w-32 py-0 text-xs"
-                      >
-                        {ROLES.map((r) => (
-                          <option key={r} value={r}>
-                            {ROLE_LABEL[r]}
-                          </option>
-                        ))}
-                      </Select>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <span
-                        data-testid={`user-status-${u.username}`}
-                        className={cn("rounded-full border px-2 py-0.5 text-[11px] font-medium", STATUS_META[status].cls)}
-                      >
-                        {STATUS_META[status].label}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2.5 text-xs text-fg-muted">
-                      {u.lastLoginAt ? <RelativeTime iso={u.lastLoginAt} /> : "Never"}
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <div className="flex justify-end gap-3 whitespace-nowrap text-xs">
-                        {status === "invited" && (
-                          <button
-                            type="button"
-                            className="text-fg-muted hover:text-fg"
-                            data-testid={`user-resend-${u.username}`}
-                            onClick={async () => {
-                              const r = await call(`/api/users/${u.id}/invite`, { method: "POST" });
-                              const d = r.data as { emailSent: boolean; emailError?: string } | undefined;
-                              setNotice(
-                                !r.ok
-                                  ? { tone: "error", text: r.message ?? "Failed" }
-                                  : mailNotice(d, `Invitation sent again to ${u.email ?? u.username}.`, "Invitation not resent"),
-                              );
-                            }}
-                          >
-                            Resend invite
-                          </button>
-                        )}
-                        {u.authSource === "local" && (
-                          <button
-                            type="button"
-                            className="text-fg-muted hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
-                            data-testid={`user-reset-${u.username}`}
-                            disabled={Boolean(resetBlocked)}
-                            title={resetBlocked ?? "Email a one-time password"}
-                            onClick={async () => {
-                              const r = await call(`/api/users/${u.id}/password`, { method: "POST" });
-                              setNotice(
-                                r.ok
-                                  ? mailNotice(r.data as MailResult, `Emailed a new one-time password to ${u.email ?? u.username}.`, "Password reset")
-                                  : { tone: "error", text: r.message ?? "Failed" },
-                              );
-                            }}
-                          >
-                            Reset password
-                          </button>
-                        )}
-                        {!self && !u.disabledAt && (
-                          <button
-                            type="button"
-                            className="text-fg-muted hover:text-fg"
-                            data-testid={`user-signout-${u.username}`}
-                            title="End this user's sessions on every browser and device"
-                            onClick={() =>
-                              void act(
-                                () => call(`/api/users/${u.id}/sessions/revoke`, { method: "POST" }),
-                                `${name} was signed out everywhere.`,
-                              )
-                            }
-                          >
-                            Sign out everywhere
-                          </button>
-                        )}
-                        {!self && (
-                          <button
-                            type="button"
-                            className="text-fg-muted hover:text-fg"
-                            data-testid={`user-toggle-${u.username}`}
-                            onClick={() =>
-                              void act(
-                                () => call(`/api/users/${u.id}`, { method: "PATCH", body: JSON.stringify({ disabled: !u.disabledAt }) }),
-                                `${name} ${u.disabledAt ? "enabled" : "disabled"}.`,
-                              )
-                            }
-                          >
-                            {u.disabledAt ? "Enable" : "Disable"}
-                          </button>
-                        )}
-                        {!self &&
-                          (confirmRemove === u.id ? (
-                            <button
-                              type="button"
-                              className="font-medium text-danger"
-                              data-testid={`user-remove-confirm-${u.username}`}
-                              onClick={() => {
-                                setConfirmRemove(null);
-                                void act(() => call(`/api/users/${u.id}`, { method: "DELETE" }), `${name} removed.`);
-                              }}
-                            >
-                              Confirm remove
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="text-fg-muted hover:text-danger"
-                              data-testid={`user-remove-${u.username}`}
-                              onClick={() => setConfirmRemove(u.id)}
-                            >
-                              Remove
-                            </button>
-                          ))}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+              {shown.map((u) => (
+                <UserTableRow key={u.id} user={u} self={u.username === me.username} onOpen={() => {
+                  setNotice(null);
+                  setSelected(u.id);
+                }} />
+              ))}
+              {users && shown.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="px-3 py-6 text-center text-xs text-fg-muted">
+                    No users match.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
       </CardContent>
+      {open && (
+        <UserPanel
+          key={open.id}
+          user={open}
+          self={open.username === me.username}
+          canMail={canMail}
+          notice={notice}
+          setNotice={setNotice}
+          act={act}
+          onClose={() => setSelected(null)}
+        />
+      )}
     </Card>
   );
 }
 
-/** Type an address, or pick the person in Entra ID to copy theirs. */
-function EmailEditor({ current, onSave }: { current: string; onSave: (email: string) => Promise<void> }) {
-  const [email, setEmail] = useState(current);
-  const [picking, setPicking] = useState(false);
-  const [picked, setPicked] = useState<EntraPerson | null>(null);
+function UserTableRow({ user: u, self, onOpen }: { user: UserRow; self: boolean; onOpen: () => void }) {
+  const status = statusOf(u);
+  const noAddress = !u.email && !u.recoveryEmail;
   return (
-    <form
-      className="mt-2 max-w-sm space-y-2"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void onSave(email);
-      }}
-    >
-      <div className="flex gap-2">
-        <Input type="email" aria-label="Email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
-        <Button size="sm" type="submit" variant="primary" data-testid="user-email-save">
-          Save
-        </Button>
-      </div>
-      {picking ? (
-        <EntraPersonPicker
-          value={picked}
-          onChange={(p) => {
-            setPicked(p);
-            if (p) setEmail(p.email);
-          }}
-        />
-      ) : (
-        <button type="button" className="text-[11px] font-medium text-primary hover:underline" onClick={() => setPicking(true)}>
-          Pick from Entra ID
-        </button>
-      )}
-    </form>
-  );
-}
-
-type AddMode = "entra" | "local";
-
-function AddUser({ onDone }: { onDone: (n: Notice) => Promise<void> }) {
-  const [mode, setMode] = useState<AddMode>("entra");
-  const [role, setRole] = useState<Role>("viewer");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  // From Entra ID
-  const [picked, setPicked] = useState<EntraPerson | null>(null);
-  const [sendEmail, setSendEmail] = useState(true);
-  // With password (one-time password is emailed; never shown here)
-  const [email, setEmail] = useState("");
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    const body =
-      mode === "entra" ? { source: "entra", entraId: picked?.id, role, sendEmail } : { source: "local", email, role };
-    const r = await call("/api/users", { method: "POST", body: JSON.stringify(body) });
-    setBusy(false);
-    if (!r.ok) {
-      setError(r.message ?? "Could not add user");
-      return;
-    }
-    const d = r.data as MailResult;
-    if (mode === "local") {
-      const to = email.trim().toLowerCase();
-      await onDone(mailNotice(d, `Added ${to} and emailed them a one-time password.`, `Added ${to}`));
-    } else if (!sendEmail) {
-      await onDone({ tone: "ok", text: `Added ${picked?.displayName}. They can sign in with Microsoft.` });
-    } else {
-      await onDone(mailNotice(d, `Invitation sent to ${picked?.email}.`, `Added ${picked?.displayName}`));
-    }
-  }
-
-  const canSubmit = mode === "entra" ? Boolean(picked) : /^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email.trim());
-
-  return (
-    <form onSubmit={submit} data-testid="user-add-form" className="space-y-3 rounded-lg border border-border/60 bg-surface-2/30 p-3">
-      <Segmented<AddMode>
-        options={[
-          { value: "entra", label: "From Entra ID" },
-          { value: "local", label: "With password" },
-        ]}
-        value={mode}
-        onChange={(m) => {
-          setMode(m);
-          setError(null);
-        }}
-        testIdPrefix="user-add-"
-      />
-
-      <div className="grid gap-3 sm:grid-cols-[1fr_160px_auto] sm:items-end">
-        {mode === "entra" ? (
-          <div>
-            <Label>Person</Label>
-            <EntraPersonPicker value={picked} onChange={setPicked} />
+    <tr className="cursor-pointer transition-colors hover:bg-surface-2/40" onClick={onOpen} data-testid={`user-row-${u.username}`}>
+      <td className="px-3 py-3">
+        <div className="flex items-center gap-3">
+          <UserAvatar user={u} />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              {/* The keyboard way in: the whole row is also clickable. */}
+              <button type="button" className="text-left font-medium text-fg hover:underline" data-testid={`user-open-${u.username}`}>
+                {u.displayName ?? u.username}
+              </button>
+              {self && <span className="text-[11px] text-fg-muted">(you)</span>}
+              <span
+                data-testid={`user-status-${u.username}`}
+                className={cn("rounded-full border px-2 text-[10px] font-medium", STATUS_META[status].cls)}
+              >
+                {STATUS_META[status].label}
+              </span>
+            </div>
+            <div className="text-[11px] text-fg-muted">{u.authSource === "entra" ? "Microsoft" : "Password"}</div>
           </div>
-        ) : (
-          <div>
-            <Label htmlFor="new-email">Email</Label>
-            <Input
-              id="new-email"
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="dana@contoso.com"
-            />
+        </div>
+      </td>
+      <td className="hidden px-3 py-3 text-xs sm:table-cell">
+        <div className={cn("break-all", u.email ? "text-fg" : "text-warning")}>{u.email ?? "Not set"}</div>
+        {u.recoveryEmail && (
+          <div className="mt-0.5 break-all text-[11px] text-fg-muted" data-testid={`user-recovery-${u.username}`}>
+            Recovery: {u.recoveryEmail}
           </div>
         )}
-        <div>
-          <Label htmlFor="new-role">Role</Label>
-          <Select id="new-role" value={role} onChange={(e) => setRole(e.target.value as Role)}>
-            {ROLES.map((r) => (
-              <option key={r} value={r}>
-                {ROLE_LABEL[r]}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <Button type="submit" variant="primary" disabled={busy || !canSubmit} data-testid="user-add-submit">
-          {busy ? "Adding…" : mode === "entra" ? (sendEmail ? "Invite" : "Add") : "Add & email password"}
-        </Button>
-      </div>
-
-      {mode === "entra" ? (
-        <label className="flex items-center gap-2 text-xs text-fg">
-          <input
-            type="checkbox"
-            className="h-3.5 w-3.5 accent-[hsl(var(--primary))]"
-            checked={sendEmail}
-            onChange={(e) => setSendEmail(e.target.checked)}
-            data-testid="user-add-send-email"
-          />
-          Email them an invitation to sign in with Microsoft
-        </label>
-      ) : (
-        <p className="text-[11px] text-fg-muted">
-          Argus emails them a one-time password. It works for one sign-in, then they must choose their own.
-        </p>
-      )}
-      <p className="text-[11px] text-fg-muted" data-testid="user-add-role-hint">
-        {ROLE_LABEL[role]}: {ROLE_DESCRIPTION[role]}
-      </p>
-      {error && (
-        <p role="alert" className="text-xs text-danger">
-          {error}
-        </p>
-      )}
-    </form>
-  );
-}
-
-interface EntraPerson {
-  id: string;
-  displayName: string;
-  email: string;
-}
-
-/** Search people in Entra ID and pick one. */
-function EntraPersonPicker({ value, onChange }: { value: EntraPerson | null; onChange: (p: EntraPerson | null) => void }) {
-  const [q, setQ] = useState("");
-  const [results, setResults] = useState<EntraPerson[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  // The query the shown results belong to; while it differs from q we are searching.
-  const [doneFor, setDoneFor] = useState("");
-
-  useEffect(() => {
-    const term = q.trim();
-    if (term.length < 2) return;
-    const t = setTimeout(() => {
-      void fetch(`/api/directory?kind=users&q=${encodeURIComponent(q.trim())}`)
-        .then((r) => r.json())
-        .then((b) => {
-          if (b.success) {
-            setError(null);
-            setResults(b.data as EntraPerson[]);
-          } else {
-            setError(b.error?.message ?? "Search failed");
-          }
-        })
-        .catch(() => setError("Search failed"))
-        .finally(() => setDoneFor(term));
-    }, 200);
-    return () => clearTimeout(t);
-  }, [q]);
-
-  if (value) {
-    return (
-      <div
-        className="flex h-9 items-center justify-between rounded-md border border-border/60 bg-surface px-3 text-sm"
-        data-testid="entra-person-picked"
-      >
-        <span className="truncate">
-          <span className="text-fg">{value.displayName}</span>
-          <span className="ml-2 text-xs text-fg-muted">{value.email}</span>
-        </span>
-        <button type="button" className="text-xs text-fg-muted hover:text-fg" onClick={() => onChange(null)}>
-          Change
-        </button>
-      </div>
-    );
-  }
-  return (
-    <div className="relative">
-      <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or email…" data-testid="entra-person-search" />
-      {q.trim().length >= 2 && (
-        <ul
-          className="absolute z-20 mt-1 max-h-64 w-full overflow-auto rounded-md border border-border/70 bg-surface py-1 shadow-lg"
-          data-testid="entra-person-results"
-        >
-          {doneFor !== q.trim() ? (
-            <li className="px-3 py-1.5 text-xs text-fg-muted">Searching Entra ID…</li>
-          ) : error ? (
-            <li className="px-3 py-1.5 text-xs text-danger">{error}</li>
-          ) : results.length === 0 ? (
-            <li className="px-3 py-1.5 text-xs text-fg-muted">No one in Entra ID matches “{q.trim()}”.</li>
-          ) : (
-            results.map((p) => (
-              <li key={p.id}>
-                <button
-                  type="button"
-                  className="w-full px-3 py-1.5 text-left hover:bg-surface-2"
-                  onClick={() => {
-                    onChange(p);
-                    setQ("");
-                    setResults([]);
-                  }}
-                >
-                  <span className="text-sm text-fg">{p.displayName}</span>
-                  <span className="ml-2 text-xs text-fg-muted">{p.email}</span>
-                </button>
-              </li>
-            ))
-          )}
-        </ul>
-      )}
-    </div>
+      </td>
+      <td className="px-3 py-3 text-xs text-fg">{ROLE_LABEL[u.role]}</td>
+      <td className="hidden whitespace-nowrap px-3 py-3 text-xs md:table-cell">
+        {u.authSource === "entra" ? (
+          <span className="text-fg-muted">Microsoft</span>
+        ) : (
+          <span className={cn(!u.selfResetEnabled ? "text-fg-muted" : noAddress ? "text-warning" : "text-success")}>
+            {u.selfResetEnabled ? (noAddress ? "● On, no email" : "● On") : "○ Off"}
+          </span>
+        )}
+      </td>
+      <td className="hidden whitespace-nowrap px-3 py-3 text-xs text-fg-muted md:table-cell">
+        {u.lastLoginAt ? <RelativeTime iso={u.lastLoginAt} /> : "Never"}
+      </td>
+      <td className="px-3 py-3 text-right text-fg-muted" aria-hidden>
+        ›
+      </td>
+    </tr>
   );
 }

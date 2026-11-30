@@ -62,9 +62,12 @@ function hashCode(userId: string, code: string): Buffer {
 
 const hashTicket = (ticket: string) => createHash("sha256").update(ticket).digest("hex");
 
+/** Where reset codes go: the recovery email, else the main one. */
+const codeAddress = (user: User) => user.recoveryEmail || user.email;
+
 /** The account, if it may still reset its own password. */
 function eligible(user: User | undefined): User | undefined {
-  return user && user.authSource === "local" && !user.disabledAt && user.selfResetEnabled && user.email
+  return user && user.authSource === "local" && !user.disabledAt && user.selfResetEnabled && codeAddress(user)
     ? user
     : undefined;
 }
@@ -118,14 +121,18 @@ function codeEmail(username: string, code: string) {
 /** Send after the current request has been answered, so reply time says nothing about the account. */
 async function sendLater(
   action: string,
-  user: User,
+  username: string,
+  to: string[],
   mail: { subject: string; html: string },
   transport: EmailTransport | undefined,
 ): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
-  const res = await sendAccountEmail(user.email!, mail, { transport });
-  if (!res.emailSent) logger.warn(`auth: ${action} email was not sent: ${res.emailError}`);
-  audit(action, user.username, res.emailSent ? "success" : "error");
+  // One message per address, so one bad mailbox doesn't stop the other.
+  for (const address of new Set(to)) {
+    const res = await sendAccountEmail(address, mail, { transport });
+    if (!res.emailSent) logger.warn(`auth: ${action} email was not sent: ${res.emailError}`);
+    audit(action, username, res.emailSent ? "success" : "error");
+  }
 }
 
 /**
@@ -150,7 +157,8 @@ export function requestReset(
     hash: hashCode(user.id, code),
     tries: 0,
   });
-  return { delivery: sendLater("auth.reset_request", user, codeEmail(user.username, code), opts.transport) };
+  const mail = codeEmail(user.username, code);
+  return { delivery: sendLater("auth.reset_request", user.username, [codeAddress(user)!], mail, opts.transport) };
 }
 
 const BAD_CODE = "That code is not right or has expired. Check it, or request a new one.";
@@ -214,7 +222,8 @@ export async function completeReset(
 <p style="color:#57606a;font-size:13px">If this wasn't you, contact your Argus administrator now.</p>`,
     ),
   };
-  return { delivery: sendLater("auth.reset_notice", user, notice, opts.transport) };
+  const both = [user.email, user.recoveryEmail].filter((a): a is string => Boolean(a));
+  return { delivery: sendLater("auth.reset_notice", user.username, both, notice, opts.transport) };
 }
 
 /** Tests only. */

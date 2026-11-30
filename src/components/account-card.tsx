@@ -76,7 +76,14 @@ export function AccountCard() {
             <>
               <dt className="text-fg-muted">Email</dt>
               <dd className="text-fg">
-                <OwnEmail current={me.email ?? null} />
+                <OwnEmail field="email" current={me.email ?? null} />
+              </dd>
+              <dt className="text-fg-muted">Recovery email</dt>
+              <dd className="text-fg">
+                <OwnEmail field="recoveryEmail" current={me.recoveryEmail ?? null} />
+                <span className="mt-1 block text-xs text-fg-muted">
+                  Optional second address. If set, password reset codes go here instead of your email.
+                </span>
               </dd>
             </>
           )}
@@ -104,8 +111,9 @@ export function AccountCard() {
   );
 }
 
-/** Your email (where password reset codes go). Changing it needs your current password. */
-function OwnEmail({ current }: { current: string | null }) {
+/** Your email or recovery email. Changing either needs your current password. */
+function OwnEmail({ field, current }: { field: "email" | "recoveryEmail"; current: string | null }) {
+  const label = field === "email" ? "email" : "recovery email";
   const [saved, setSaved] = useState(current);
   const [editing, setEditing] = useState(false);
   const [email, setEmail] = useState("");
@@ -121,11 +129,11 @@ function OwnEmail({ current }: { current: string | null }) {
       const res = await fetch("/api/auth/email", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email, currentPassword }),
+        body: JSON.stringify({ [field]: email, currentPassword }),
       });
       const b = await res.json();
       if (b.success) {
-        setSaved(b.data.email);
+        setSaved(b.data[field]);
         setEditing(false);
         setCurrentPassword("");
       } else {
@@ -142,24 +150,24 @@ function OwnEmail({ current }: { current: string | null }) {
   if (!editing) {
     return (
       <>
-        <span data-testid="account-email">{saved ?? "Not set"}</span>
+        <span data-testid={`account-${field}`}>{saved ?? "Not set"}</span>
         <button
           type="button"
           className="ml-3 text-xs font-medium text-primary hover:underline"
-          data-testid="account-email-edit"
+          data-testid={`account-${field}-edit`}
           onClick={() => {
             setEmail(saved ?? "");
             setEditing(true);
           }}
         >
-          Change email
+          Change {label}
         </button>
       </>
     );
   }
   return (
     <form onSubmit={save} className="flex max-w-xs flex-col gap-2">
-      <Input type="email" aria-label="New email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+      <Input type="email" aria-label={`New ${label}`} autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
       <Input
         type="password"
         aria-label="Current password"
@@ -176,7 +184,7 @@ function OwnEmail({ current }: { current: string | null }) {
       )}
       <div className="flex gap-2">
         <Button size="sm" type="submit" variant="primary" disabled={busy}>
-          Save email
+          Save {label}
         </Button>
         <Button size="sm" type="button" variant="secondary" onClick={() => setEditing(false)}>
           Cancel
