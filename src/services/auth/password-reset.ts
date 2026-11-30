@@ -7,11 +7,13 @@ import { logger } from "@/lib/logger";
 import type { User } from "@/db/schema";
 import type { EmailTransport } from "@/services/dispatch/email";
 import { clearFailures, hashPassword, validatePassword } from "./accounts";
+import { accountMailSender } from "./mail";
 import { escapeHtml, layout, sendAccountEmail } from "./users";
 
 /**
- * Forgot password for password accounts an admin has opted in:
- *   1. requestReset      username → 8-digit code by email
+ * Forgot password for password accounts:
+ *   1. requestReset      username → 8-digit code by email, or to the Argus log
+ *                        when Argus has no sender mailbox (see resetChannel)
  *   2. verifyResetCode   code     → one-time ticket (the route keeps it in an HttpOnly cookie)
  *   3. completeReset     ticket + new password
  *
@@ -31,10 +33,24 @@ const PER_USERNAME = 5;
 const PER_ADDRESS = 20;
 const MAX_ENTRIES = 10_000;
 
+/**
+ * How a code reaches its owner. "email": opted-in accounts with an address, once a sender
+ * mailbox is set up. "log": with no sender mailbox, any active password account gets its
+ * code in the Argus log, which only someone with host access can read (like the setup
+ * code). null: no self-service reset; the host CLI `auth:reset-password` still works.
+ */
+export type ResetChannel = "email" | "log";
+
+export function resetChannel(): ResetChannel | null {
+  if (accountMailSender()) return "email";
+  return getEnv().ARGUS_RESET_CODE_LOG === "on" ? "log" : null;
+}
+
 interface Grant {
   userId: string;
   stamp: string;
   expiresAt: number;
+  channel: ResetChannel;
 }
 interface ResetState {
   codes: Map<string, Grant & { hash: Buffer; tries: number }>;
@@ -65,17 +81,17 @@ const hashTicket = (ticket: string) => createHash("sha256").update(ticket).diges
 /** Where reset codes go: the recovery email, else the main one. */
 const codeAddress = (user: User) => user.recoveryEmail || user.email;
 
-/** The account, if it may still reset its own password. */
-function eligible(user: User | undefined): User | undefined {
-  return user && user.authSource === "local" && !user.disabledAt && user.selfResetEnabled && codeAddress(user)
-    ? user
-    : undefined;
+/** The account, if it may still reset its own password through this channel. */
+function eligible(user: User | undefined, channel: ResetChannel): User | undefined {
+  if (!user || user.authSource !== "local" || user.disabledAt) return undefined;
+  if (channel === "log") return user;
+  return user.selfResetEnabled && codeAddress(user) ? user : undefined;
 }
 
 /** The account a code or ticket was issued for, if nothing about it changed since. */
 function unchanged(grant: Grant, now: number): User | undefined {
   if (now >= grant.expiresAt) return undefined;
-  const user = eligible(usersDao.findById(grant.userId));
+  const user = eligible(usersDao.findById(grant.userId), grant.channel);
   return user?.updatedAt === grant.stamp ? user : undefined;
 }
 
@@ -146,8 +162,9 @@ export function requestReset(
   const now = opts.now ?? Date.now();
   const name = normalizeUsername(username);
   assertRequestAllowed(name, opts.ip, now);
-  const user = eligible(usersDao.findByUsername(name));
-  if (!user) return { delivery: Promise.resolve() };
+  const channel = resetChannel();
+  const user = channel ? eligible(usersDao.findByUsername(name), channel) : undefined;
+  if (!channel || !user) return { delivery: Promise.resolve() };
   const code = String(randomInt(0, 100_000_000)).padStart(8, "0");
   bound(state.codes, (c) => now >= c.expiresAt);
   state.codes.set(name, {
@@ -156,7 +173,16 @@ export function requestReset(
     expiresAt: now + CODE_TTL_MS,
     hash: hashCode(user.id, code),
     tries: 0,
+    channel,
   });
+  if (channel === "log") {
+    // stdout on purpose, like the setup code: `docker logs <container> | grep 'reset code'`.
+    console.log(
+      `[argus] Password reset code for "${user.username}": ${code} (works once, for 10 minutes; enter it on the sign-in page)`,
+    );
+    audit("auth.reset_request", user.username);
+    return { delivery: Promise.resolve() };
+  }
   const mail = codeEmail(user.username, code);
   return { delivery: sendLater("auth.reset_request", user.username, [codeAddress(user)!], mail, opts.transport) };
 }
@@ -184,7 +210,12 @@ export function verifyResetCode(username: string, code: string, opts: { now?: nu
   state.codes.delete(name);
   const ticket = randomBytes(32).toString("base64url");
   bound(state.tickets, (t) => now >= t.expiresAt);
-  state.tickets.set(hashTicket(ticket), { userId: user.id, stamp: user.updatedAt, expiresAt: now + TICKET_TTL_MS });
+  state.tickets.set(hashTicket(ticket), {
+    userId: user.id,
+    stamp: user.updatedAt,
+    expiresAt: now + TICKET_TTL_MS,
+    channel: pending.channel,
+  });
   return ticket;
 }
 
@@ -218,7 +249,7 @@ export async function completeReset(
     subject: "Your Argus password was changed",
     html: layout(
       `<p>Hi,</p>
-<p>The password of the Argus account <strong>${escapeHtml(user.username)}</strong> was reset with an emailed code. Every signed-in browser was signed out.</p>
+<p>The password of the Argus account <strong>${escapeHtml(user.username)}</strong> was reset with ${grant.channel === "log" ? "a code from the Argus log" : "an emailed code"}. Every signed-in browser was signed out.</p>
 <p style="color:#57606a;font-size:13px">If this wasn't you, contact your Argus administrator now.</p>`,
     ),
   };

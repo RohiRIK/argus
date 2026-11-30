@@ -182,7 +182,7 @@ For off-server copies, Settings → Backups can upload each snapshot to Amazon S
 
 ### Forgot password
 
-On the sign-in page, for password users an admin has allowed (**Users → Allow self-service password reset**, off by default): Argus emails an 8-digit code (once, 10 minutes, 5 tries), then asks for a new password. Needs a sender mailbox (**Settings → Integrations**). All sessions are signed out and a "password changed" email follows. Whoever controls that mailbox can reset the password; a restart cancels pending resets. If it isn't allowed, an admin sets a new password with `bun run auth:reset-password <username>` (or `docker exec argus bun run auth:reset-password <username>`).
+On the sign-in page, for password users an admin has allowed (**Users → Allow self-service password reset**, off by default): Argus emails an 8-digit code (once, 10 minutes, 5 tries), then asks for a new password. Needs a sender mailbox (**Settings → Integrations**). All sessions are signed out and a "password changed" email follows. Whoever controls that mailbox can reset the password; a restart cancels pending resets. **Until a sender mailbox is set up**, "Forgot password?" works for every active password account and writes the code to the Argus log instead (`docker logs argus 2>&1 | grep 'reset code'`), so only someone with host access can use it; `ARGUS_RESET_CODE_LOG=off` turns that off. If it isn't allowed, an admin sets a new password with `bun run auth:reset-password <username>` (or `docker exec argus bun run auth:reset-password <username>`).
 
 ### API tokens and `/api/v1`
 

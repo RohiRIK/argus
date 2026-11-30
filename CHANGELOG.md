@@ -6,6 +6,20 @@ All notable changes to Argus are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+- **Forgot password without a mailbox** — when Argus has no sender mailbox yet, "Forgot
+  password?" still appears on the sign-in page: the 8-digit code goes to the Argus log
+  instead of an email (`docker logs <container> 2>&1 | grep 'reset code'`), so only someone
+  with host access can read it, like the setup code. Works for any active password account,
+  with the same limits as the emailed code (once, 10 minutes, 5 tries, rate limits) and the
+  same result (all sessions signed out). `ARGUS_RESET_CODE_LOG=off` turns it off. Once a
+  sender mailbox is set up, the emailed code for opted-in accounts applies as before.
+
+### Fixed
+- **Host commands on the sign-in page name the real container** — the reset-password hint,
+  the reset-code hint and the setup-code error used a fixed `argus`; set
+  `ARGUS_CONTAINER_NAME` when your container has another name (default `argus`).
+
 ## [0.6.1] — 2026-11-30
 
 ### Added
