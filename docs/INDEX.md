@@ -1,7 +1,7 @@
 # Argus Documentation
 
-> **Version:** 0.5.0
-> **Last updated:** 2026-11-29
+> **Version:** 0.6.1
+> **Last updated:** 2026-11-30
 > **Status:** Living documentation (public set)
 
 Internal PRD / specs / plans / reference / archive live locally and are gitignored.

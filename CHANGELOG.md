@@ -6,15 +6,27 @@ All notable changes to Argus are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.6.1] — 2026-11-30
+
+### Added
+- **Recovery email** — an optional second address per password account, shown and editable
+  on the Users page and under My account. Reset codes go to it when set; the "password
+  changed" notice goes to both. New column `users.recovery_email` (migration `0031`).
+
+### Security
+- **Next.js 16.4.6 & React 19.3.1** — upgraded `next` (`16.2.9` → `16.4.6`), `react` / `react-dom`
+  (`19.2.7` → `19.3.1`), and `eslint-config-next` (`16.2.9` → `16.4.6`) to address 7 moderate
+  Next.js `16.4.5` security advisories (including self-hosted forwarded-response framing, cache
+  disclosure, SVG rejection bypass, and Edge cookie header exposure).
+
+## [0.6.0] — 2026-11-30
+
 ### Added
 - **Forgot password** — password users an admin has opted in (Users page → "Allow
   self-service password reset", off by default) can reset from the sign-in page: an 8-digit
   code by email (once, 10 minutes, 5 tries), then a new password. All sessions are signed
   out and a "password changed" email follows. Needs a sender mailbox. New column
   `users.self_reset_enabled` (migration `0029`).
-- **Recovery email** — an optional second address per password account, shown and editable
-  on the Users page and under My account. Reset codes go to it when set; the "password
-  changed" notice goes to both. New column `users.recovery_email` (migration `0031`).
 - **Account email** — editable on the Users page (with "Pick from Entra ID"), under My
   account (current password required) and at first-run setup. Changes are audited and the
   old address is told. The saved email is now the only address Argus mails; the migration
