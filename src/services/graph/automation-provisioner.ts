@@ -8,7 +8,7 @@ import type { EntraAppClient } from "./entra-app-client";
 import { appVaultKeys } from "./entra-apps";
 import { auditDao } from "@/db/dao/audit";
 import { AUTHORIZE_CALLBACK_PATH, isAlreadyAssignedError } from "@/lib/graph-consent";
-import { NotFoundError, VaultError, ValidationError } from "@/lib/errors";
+import { GraphApiError, NotFoundError, VaultError, ValidationError } from "@/lib/errors";
 
 const AZURE_PUBLIC_CLIENT_ID = "14d82eec-204b-4c2f-b7e8-296a70dab67e";
 const DEPLOY_SCOPES = [
@@ -188,14 +188,22 @@ export async function startAutomationDeploySession(
   const appName = opts.appName?.trim() || app.profile.defaultAppName;
   const f = deps.fetch ?? fetch;
 
-  const res = await f("https://login.microsoftonline.com/organizations/oauth2/v2.0/devicecode", {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: AZURE_PUBLIC_CLIENT_ID,
-      scope: DEPLOY_SCOPES,
-    }),
-  });
+  let res: Response;
+  try {
+    res = await f("https://login.microsoftonline.com/organizations/oauth2/v2.0/devicecode", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: AZURE_PUBLIC_CLIENT_ID,
+        scope: DEPLOY_SCOPES,
+      }),
+    });
+  } catch (err) {
+    throw new GraphApiError(
+      "Could not reach Microsoft login (login.microsoftonline.com). Check the server's internet connection and DNS settings.",
+      { cause: err },
+    );
+  }
   const body = (await res.json().catch(() => ({}))) as {
     device_code?: string;
     user_code?: string;

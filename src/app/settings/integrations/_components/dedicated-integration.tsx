@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ConnectionPanel } from "./integration-layout";
 import { AiInvestigationSetup } from "./ai-investigation-setup";
+import { useToast } from "@/components/ui/toast";
 import {
   IconEye,
   IconEyeOff,
@@ -134,9 +135,9 @@ export function DedicatedIntegration({
   }>({});
 
   // Deploy session
+  const toast = useToast();
   const [deployBusy, setDeployBusy] = useState(false);
   const [deploySession, setDeploySession] = useState<AutomationDeploySession | null>(null);
-  const [deployErr, setDeployErr] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const pollRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -237,7 +238,6 @@ export function DedicatedIntegration({
 
   async function startDeploy(mode: "create" | "upgrade") {
     setDeployBusy(true);
-    setDeployErr(null);
     try {
       const res = await fetch(`/api/integrations/${PROVIDER}/deploy/start`, {
         method: "POST",
@@ -247,9 +247,9 @@ export function DedicatedIntegration({
       });
       const body = await res.json();
       if (body.success) setDeploySession(body.data);
-      else setDeployErr(body.error?.message ?? `Failed to start ${v.name} deployment`);
+      else toast.push(body.error?.message ?? `Failed to start ${v.name} deployment`, "danger");
     } catch (e) {
-      setDeployErr(e instanceof Error ? e.message : String(e));
+      toast.push(e instanceof Error ? e.message : String(e), "danger");
     } finally {
       setDeployBusy(false);
     }
@@ -511,12 +511,6 @@ export function DedicatedIntegration({
                   </div>
                 </div>
               ) : null}
-
-              {deployErr && (
-                <div className="rounded-lg border border-danger/30 bg-danger/5 p-3 text-xs text-danger">
-                  ✕ {deployErr}
-                </div>
-              )}
 
               {deploySession && (
                 <div className="space-y-3 rounded-lg border border-border/70 bg-surface-2/20 p-4">
