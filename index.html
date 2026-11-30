@@ -297,7 +297,7 @@
         <h3 id="consent-h">Know what you consent to</h3>
         <p><strong>Reporting app:</strong> 15 read permissions plus <code>Mail.Send</code> to deliver reports. <code>Group.ReadWrite.All</code> is opt-in ("Manage Entra groups", off by default).</p>
         <p><strong>Automation app:</strong> write-capable, and only if you connect it. Its permissions are built from the automations you choose (all automations, or active policies only). With all of them it includes rights such as <code>User.ReadWrite.All</code>, <code>Policy.ReadWrite.ConditionalAccess</code> and <code>RoleManagement.ReadWrite.Directory</code>.</p>
-        <p>Quick Setup's one-time Device Code sign-in uses the signed-in admin's own delegated rights to create these apps. Use Advanced setup to grant permissions yourself.</p>
+        <p>Guided setup uses a one-time Microsoft Device Code sign-in and the signed-in admin's delegated rights to create the app. For manual Reporting setup, open <strong>Advanced settings</strong> on the Microsoft 365 Reporting page.</p>
         <details class="perms">
           <summary>Reporting app: 16 permissions (+1 opt-in)</summary>
           <h4>Read (15)</h4>
@@ -329,7 +329,7 @@
       <li>A Microsoft 365 tenant and an admin who can consent to an Entra ID app.</li>
       <li>Docker (or Bun 1.3+ to run from source).</li>
       <li>An Exchange Online mailbox to send from.</li>
-      <li>For automations: a second, write-capable Entra app. Quick Setup can create it.</li>
+      <li>For automations: a separate, write-capable Entra app. Set it up from the <strong>Microsoft 365 Automation</strong> card in Integrations.</li>
       <li>Entra ID P1 for sign-in-based reports, P2 for risk reports, Intune for device compliance. Usage and license reports work on standard Microsoft 365 plans.</li>
     </ul>
   </div>
@@ -364,7 +364,7 @@ The ONLY required secret is ARGUS_MASTER_KEY; install.sh generates it into .env.
 When it's up, open https://localhost:8100, create the admin account, and confirm GET /api/health is healthy.</code></pre>
       </div>
     </div>
-    <p class="intro after">Open <strong>https://localhost:8100</strong> (accept the self-signed certificate), create the admin account, then go to <strong>Settings → Integrations → Quick Setup</strong> to connect your tenant. <a href="https://github.com/RohiRIK/argus/blob/main/INSTALL.md">Full install guide&nbsp;→</a></p>
+    <p class="intro after">Open <strong>https://localhost:8100</strong> (accept the self-signed certificate), create the admin account, then open <strong>Settings → Integrations</strong>. On the <strong>Microsoft 365 Reporting</strong> card, click <strong>Set up</strong>, then <strong>Deploy to Microsoft 365</strong>. If Reporting is already connected, use <strong>Manage</strong> instead. <a href="https://github.com/RohiRIK/argus/blob/main/INSTALL.md">Full install guide&nbsp;→</a></p>
     <p class="sr-only" id="copy-live" aria-live="polite"></p>
   </div>
 </section>
