@@ -48,6 +48,11 @@ if not sections:
 label = lambda v: "Unreleased (on main)" if v.lower() == "unreleased" else f"v{v}"
 anchor = lambda v: "unreleased" if v.lower() == "unreleased" else "v" + v.replace(".", "-")
 
+nav_links = "\n".join(
+    f'      <a href="#{anchor(v)}">{html.escape(label(v))}</a>' for v, _, _ in sections
+)
+nav_html = f'<nav class="cl-nav" aria-label="Jump to version">\n{nav_links}\n    </nav>\n    '
+
 items = []
 for i, (v, d, body) in enumerate(sections):
     date = f' <span class="cl-date">{html.escape(d)}</span>' if d else ""
@@ -61,7 +66,7 @@ highlights = (ROOT / "tools" / "changelog-highlights.html").read_text(encoding="
 template = (ROOT / "tools" / "changelog-template.html").read_text(encoding="utf-8")
 out = (
     template.replace("{{HIGHLIGHTS}}", highlights)
-    .replace("{{ENTRIES}}", "\n".join(items))
+    .replace("{{ENTRIES}}", nav_html + "\n".join(items))
     .replace("{{SOURCE}}", f"{gh}CHANGELOG.md")
 )
 (ROOT / "changelog.html").write_text(out, encoding="utf-8")

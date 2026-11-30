@@ -43,6 +43,7 @@
     <nav id="nav-links" class="nav-links" aria-label="Primary">
       <a href="#how">How it works</a>
       <a href="#automations">Automations</a>
+      <a href="#ai-agents">AI Agents</a>
       <a href="#reports">Reports</a>
       <a href="#security">Security</a>
       <a href="#quick-start">Quick start</a>
@@ -160,6 +161,29 @@
       <li>One run per policy at a time, with the same email templates, audit trail and restart handling as reports.</li>
     </ul>
     <p class="note"><a href="https://github.com/RohiRIK/argus/blob/main/docs/04-Guides/automations.md">Automations guide&nbsp;→</a></p>
+  </div>
+</section>
+
+<section class="section" id="ai-agents" aria-labelledby="ai-h">
+  <div class="wrap">
+    <p class="eyebrow">AI Investigations · Experimental</p>
+    <h2 id="ai-h" class="h2">Read-only agents that investigate, never enforce</h2>
+    <p class="intro">Scheduled or on-demand AI agents look into your tenant using your existing reports and read-only Graph queries, rank what needs attention, and email concise findings with a full tool trace. Setup stays locked until an admin accepts the <a href="/disclaimer#ai">experimental notice</a>.</p>
+    <ol class="modes">
+      <li class="mode"><span class="mode-k">1</span><h3>Own read-only app</h3><p>Agents authenticate through their own Entra app (<code>Argus M365 AI Agents</code>) with 15 read-only permissions and a <code>GET</code>-only Graph transport. No write scopes exist.</p></li>
+      <li class="mode"><span class="mode-k">2</span><h3>Investigate &amp; report</h3><p>Each run calls built-in reports and Graph lookups, groups related signals, and emails structured findings using the same sender, recipient groups and maintenance windows as reports.</p></li>
+      <li class="mode"><span class="mode-k">3</span><h3>Propose, never apply</h3><p>When an agent spots something an automation can fix, it submits a proposal with evidence. An admin reviews and approves it into an Audit-mode policy — agents never change your tenant.</p></li>
+    </ol>
+    <h3 class="sub-h">Six built-in investigations <span class="sub-note">Add from the Catalog, customize the prompt, or write your own</span></h3>
+    <div class="grid-3 features">
+      <article class="card"><h3>Sign-in risk triage</h3><p>Correlates risky users, risk detections and sign-in anomalies daily, ranking active admin risk first.</p></article>
+      <article class="card"><h3>Privileged access review</h3><p>Finds directory role holders without MFA, stale admin accounts and excess Global Administrators.</p></article>
+      <article class="card"><h3>License waste hunter</h3><p>Identifies licenses assigned to disabled or dormant users and groups reclaimable seats by SKU.</p></article>
+      <article class="card"><h3>App credential hygiene</h3><p>Flags expiring or expired app secrets and certificates alongside risky service principals.</p></article>
+      <article class="card"><h3>Guest access cleanup</h3><p>Reviews inactive B2B guest accounts and checks whether stale guests sit in sensitive groups.</p></article>
+      <article class="card"><h3>Weekly security digest</h3><p>Summarizes open high-severity alerts, Secure Score movement, device compliance and notable audit changes.</p></article>
+    </div>
+    <p class="callout"><strong>Bring your own model:</strong> Anthropic, OpenAI, Google Gemini, Azure OpenAI, NVIDIA NIM, OpenRouter, Ollama (local) and any OpenAI-compatible endpoint. API keys are encrypted in the vault and tool calling is verified before saving.</p>
   </div>
 </section>
 
