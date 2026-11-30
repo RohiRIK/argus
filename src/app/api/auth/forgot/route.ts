@@ -10,8 +10,9 @@ export const dynamic = "force-dynamic";
 const schema = z.object({ username: z.string().trim().min(1).max(64) });
 
 /**
- * POST /api/auth/forgot (public) — email a reset code if the account may reset itself.
- * The reply is the same for every username and doesn't wait for the email.
+ * POST /api/auth/forgot (public) — send a reset code if the account may reset itself:
+ * by email, or to the Argus log when there is no sender mailbox. The reply is the same
+ * for every username and doesn't wait for the email.
  */
 export async function POST(req: Request) {
   try {

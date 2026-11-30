@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeAll, afterAll, beforeEach } from "bun:test";
+import { describe, test, expect, beforeAll, afterAll, afterEach, beforeEach, spyOn } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,6 +26,7 @@ const forgotRoute = await import("../src/app/api/auth/forgot/route");
 const verifyRoute = await import("../src/app/api/auth/forgot/verify/route");
 const resetRoute = await import("../src/app/api/auth/forgot/reset/route");
 const emailRoute = await import("../src/app/api/auth/email/route");
+const providersRoute = await import("../src/app/api/auth/providers/route");
 
 beforeAll(() => runMigrations());
 afterAll(() => {
@@ -307,6 +308,83 @@ describe("reset flow", () => {
     const broken = { send: async () => Promise.reject(new Error("graph down")) };
     await expect(reset.requestReset("dana", { now: T0, transport: broken }).delivery).resolves.toBeUndefined();
     expect(auditDao.list().some((a) => a.action === "auth.reset_request" && a.outcome === "error")).toBe(true);
+  });
+});
+
+describe("without a sender mailbox: the code goes to the Argus log", () => {
+  let lines: string[] = [];
+  let spy: ReturnType<typeof spyOn>;
+  beforeEach(() => {
+    delete process.env.ARGUS_MAIL_OUTBOX;
+    delete process.env.ARGUS_RESET_CODE_LOG;
+    lines = [];
+    spy = spyOn(console, "log").mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(" ")));
+  });
+  afterEach(() => {
+    spy.mockRestore();
+    process.env.ARGUS_MAIL_OUTBOX = join(dir, "outbox");
+    delete process.env.ARGUS_RESET_CODE_LOG;
+  });
+  const logged = (username: string) =>
+    lines.map((l) => new RegExp(`reset code for "${username}": (\\d{8})`, "u").exec(l)?.[1]).find(Boolean) ?? "";
+  const askLog = async (username: string, now = T0, ip = "10.9.0.1") => {
+    await reset.requestReset(username, { now, ip, transport }).delivery;
+    return logged(username);
+  };
+
+  test("the channel is email with a sender, the log without one, and nothing when turned off", () => {
+    process.env.ARGUS_MAIL_OUTBOX = join(dir, "outbox");
+    expect(reset.resetChannel()).toBe("email");
+    delete process.env.ARGUS_MAIL_OUTBOX;
+    expect(reset.resetChannel()).toBe("log");
+    process.env.ARGUS_RESET_CODE_LOG = "off";
+    expect(reset.resetChannel()).toBeNull();
+  });
+
+  test("a local account without email or opt-in resets with the logged code; sessions end", async () => {
+    const u = await person("solo", { email: null, selfReset: false });
+    const code = await askLog("solo");
+    expect(code).toMatch(/^\d{8}$/u);
+    expect(sent).toHaveLength(0);
+    const ticket = check("solo", code);
+    await (await reset.completeReset(ticket, NEW_PW, { now: T0, transport })).delivery;
+    await expect(accounts.verifyLogin("solo", NEW_PW)).resolves.toBeTruthy();
+    expect(usersDao.findById(u.id)!.sessionsRevokedAt).toBeTruthy();
+    expect(auditDao.list().some((a) => a.action === "auth.reset_request" && a.outcome === "success")).toBe(true);
+  });
+
+  test("no code for disabled, Microsoft or unknown accounts", async () => {
+    const d = await person("gone", { email: null });
+    usersDao.update(d.id, { disabledAt: new Date().toISOString() });
+    usersDao.create("ms@example.com", "", { authSource: "entra", email: "ms@example.com" });
+    for (const name of ["gone", "ms@example.com", "nobody"]) expect(await askLog(name, T0, `10.9.1.${name.length}`)).toBe("");
+    expect(lines.filter((l) => l.includes("reset code"))).toHaveLength(0);
+  });
+
+  test("turned off with ARGUS_RESET_CODE_LOG=off: nothing is logged", async () => {
+    process.env.ARGUS_RESET_CODE_LOG = "off";
+    await person("solo", { email: null });
+    expect(await askLog("solo")).toBe("");
+  });
+
+  test("a logged code still expires, works once and is cancelled by an account change", async () => {
+    const a = await person("solo", { email: null });
+    const code = await askLog("solo");
+    expect(() => check("solo", code, T0 + 10 * MIN)).toThrow();
+    const again = await askLog("solo", T0 + 2 * MIN);
+    await Bun.sleep(2);
+    usersDao.setPassword(a.id, "other-hash");
+    expect(() => check("solo", again, T0 + 2 * MIN)).toThrow();
+  });
+
+  test("the sign-in page is told reset is available, and how the code is delivered", async () => {
+    const body = await (await providersRoute.GET()).json();
+    expect(body.data.passwordReset).toBe(true);
+    expect(body.data.resetChannel).toBe("log");
+    expect(body.data.containerName).toBe("argus");
+    process.env.ARGUS_CONTAINER_NAME = "homelab-argus-argus-1";
+    expect((await (await providersRoute.GET()).json()).data.containerName).toBe("homelab-argus-argus-1");
+    delete process.env.ARGUS_CONTAINER_NAME;
   });
 });
 

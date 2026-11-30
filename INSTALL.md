@@ -175,6 +175,10 @@ the sign-in page and a minimal `/api/health` (status only).
   mailbox (**Settings → Integrations**). Argus emails an 8-digit code (to the recovery email if one is set; once, 10 minutes,
   5 tries; 5 requests per hour per username, 20 per address), then asks for a new password.
   Whoever controls that mailbox can reset the password. A restart cancels pending resets.
+  **Before a sender mailbox is set up**, every active password account can use it: the code
+  is written to the Argus log (`docker logs argus 2>&1 | grep 'reset code'`) instead of
+  emailed. `ARGUS_RESET_CODE_LOG=off` turns that off. If your container is not named `argus`,
+  set `ARGUS_CONTAINER_NAME` so the sign-in page shows the right commands.
 - **Forgot the password:** on the host, set a new random password (it also creates the
   account if it doesn't exist):
 
