@@ -53,7 +53,6 @@ if (import.meta.main) {
     const snapshot = backupBeforeMigrate();
     if (snapshot) console.log(`[argus] database snapshot before migrating: ${snapshot}`);
     runMigrations();
-    // eslint-disable-next-line no-console
     console.log("[argus] migrations applied");
   } catch (err) {
     console.error("[argus] migration failed:", err);

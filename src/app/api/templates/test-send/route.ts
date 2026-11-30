@@ -2,7 +2,6 @@ import { effectiveSender } from "@/services/graph/capabilities";
 import { z } from "zod";
 import { settingsDao } from "@/db/dao/settings";
 import { integrationsDao } from "@/db/dao/integrations";
-import { vaultService } from "@/services/vault/vault";
 import { liveEmailTransport } from "@/services/dispatch/email";
 import { buildTestSendEmail } from "@/services/dispatch/alerts";
 import { renderReport, renderSubject } from "@/services/report-engine/default-template";

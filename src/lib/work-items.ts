@@ -9,7 +9,6 @@ import { filterJobs, ALL, type JobFilter, type LastOutcome } from "./job-filter"
 
 export type WorkItemKind = "report" | "automation";
 export type AutomationMode = "audit" | "enforce";
-export type AutomationRunStatus = "success" | "drift_detected" | "warning" | "failed" | "halted" | "interrupted";
 
 /** One dashboard row: a report job or an automation policy. */
 export interface WorkItem {

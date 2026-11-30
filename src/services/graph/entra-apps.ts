@@ -44,12 +44,6 @@ export const AGENTS_APP: EntraAppProfile = {
   readOnly: true,
 };
 
-export const ENTRA_APPS: readonly EntraAppProfile[] = [AUTOMATION_APP, AGENTS_APP];
-
-export function entraAppProfile(provider: string): EntraAppProfile | undefined {
-  return ENTRA_APPS.find((a) => a.provider === provider);
-}
-
 /** Vault key names of one app. */
 export function appVaultKeys(p: Pick<EntraAppProfile, "vaultPrefix">) {
   const k = (s: string) => `${p.vaultPrefix}${s}`;
