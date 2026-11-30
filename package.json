@@ -45,7 +45,7 @@
     "@codemirror/language": "^6.13.1",
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
-    "@codemirror/view": "^6.44.0",
+    "@codemirror/view": "^6.44.2",
     "@lezer/highlight": "^1.2.5",
     "@microsoft/microsoft-graph-client": "3.0.7",
     "ai": "7.0.184",
