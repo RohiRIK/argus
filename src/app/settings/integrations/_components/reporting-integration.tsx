@@ -23,6 +23,7 @@ import {
   Select,
 } from "@/components/ui/primitives";
 import { GraphConsent } from "@/components/graph-consent";
+import { useToast } from "@/components/ui/toast";
 import { ConnectionPanel } from "./integration-layout";
 
 interface Webhook {
@@ -193,9 +194,9 @@ export function ReportingIntegration({ showConsent }: { showConsent: boolean }) 
   } | null>(null);
 
   // Quick one-click deploy
+  const toast = useToast();
   const [deployBusy, setDeployBusy] = useState(false);
   const [deploySession, setDeploySession] = useState<DeploySession | null>(null);
-  const [deployErr, setDeployErr] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [starterMsg, setStarterMsg] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -348,7 +349,6 @@ export function ReportingIntegration({ showConsent }: { showConsent: boolean }) 
 
   async function startDeploy(mode: "create" | "upgrade") {
     setDeployBusy(true);
-    setDeployErr(null);
     setStarterMsg(null);
     try {
       const res = await fetch(`/api/integrations/${PROVIDER}/deploy/start`, {
@@ -358,9 +358,9 @@ export function ReportingIntegration({ showConsent }: { showConsent: boolean }) 
       });
       const body = await res.json();
       if (body.success) setDeploySession(body.data);
-      else setDeployErr(body.error?.message ?? "Failed to start deployment");
+      else toast.push(body.error?.message ?? "Failed to start deployment", "danger");
     } catch (e) {
-      setDeployErr(e instanceof Error ? e.message : String(e));
+      toast.push(e instanceof Error ? e.message : String(e), "danger");
     } finally {
       setDeployBusy(false);
     }
@@ -767,12 +767,6 @@ export function ReportingIntegration({ showConsent }: { showConsent: boolean }) 
                       </Button>
                     </div>}
 
-                    {deployErr && (
-                      <p className="rounded-md border border-danger/30 bg-danger/5 px-3 py-2 text-xs text-danger">
-                        ✕ {deployErr}
-                      </p>
-                    )}
-
                     {deploySession && (
                       <div className="space-y-3 rounded-lg border border-border/60 bg-surface-2/30 p-4" data-testid="deploy-progress">
                         {deploySession.phase === "awaiting_login" && deploySession.deviceCode && (
@@ -942,7 +936,6 @@ export function ReportingIntegration({ showConsent }: { showConsent: boolean }) 
                   </>
                 )}
               </div>
-            {configured && !deploySession && deployErr && <p role="alert" className="p-4 text-xs text-danger">{deployErr}</p>}
         </CardContent>
       </Card>
       <CapabilityPanel />
