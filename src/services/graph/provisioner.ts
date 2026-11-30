@@ -1,3 +1,4 @@
+import { SIGNIN_CALLBACK_PATH } from "@/lib/auth/paths";
 import { getPublicOrigin } from "@/lib/request-origin";
 import { hasMasterKey } from "@/config/env";
 import { vaultService } from "@/services/vault/vault";
@@ -14,7 +15,7 @@ import { STANDARD_RECIPIENT_GROUPS } from "./groups";
 import { directoryWritesEnabled } from "./capabilities";
 import { provisionSharedMailboxViaExo } from "./exchange-admin";
 import { AUTHORIZE_CALLBACK_PATH, isAlreadyAssignedError } from "@/lib/graph-consent";
-import { NotFoundError, VaultError, ValidationError } from "@/lib/errors";
+import { GraphApiError, NotFoundError, VaultError, ValidationError } from "@/lib/errors";
 
 // Microsoft's well-known first-party public client ID (Microsoft Graph Command Line Tools)
 // used for one-time delegated Device Code sign-in to provision Argus's own app registration.
@@ -187,14 +188,22 @@ export async function startDeploySession(
   const appName = opts.appName?.trim() || "Argus M365";
   const f = deps.fetch ?? fetch;
 
-  const res = await f("https://login.microsoftonline.com/organizations/oauth2/v2.0/devicecode", {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: AZURE_PUBLIC_CLIENT_ID,
-      scope: deployScopes(directoryWritesEnabled()),
-    }),
-  });
+  let res: Response;
+  try {
+    res = await f("https://login.microsoftonline.com/organizations/oauth2/v2.0/devicecode", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: AZURE_PUBLIC_CLIENT_ID,
+        scope: deployScopes(directoryWritesEnabled()),
+      }),
+    });
+  } catch (err) {
+    throw new GraphApiError(
+      "Could not reach Microsoft login (login.microsoftonline.com). Check the server's internet connection and DNS settings.",
+      { cause: err },
+    );
+  }
   const body = (await res.json().catch(() => ({}))) as {
     device_code?: string;
     user_code?: string;
@@ -390,7 +399,8 @@ async function runProvisioningPipeline(
         body: JSON.stringify({
           displayName: session.appName,
           signInAudience: "AzureADMyOrg",
-          web: { redirectUris: [session.redirectUri] },
+          // Admin-consent callback + Microsoft sign-in callback (same origin).
+          web: { redirectUris: [session.redirectUri, session.redirectUri.replace(AUTHORIZE_CALLBACK_PATH, SIGNIN_CALLBACK_PATH)] },
           keyCredentials: [keyCredential],
           requiredResourceAccess: buildRequiredResourceAccess([], GRAPH_APP_ID, roles.map((r) => r.id)),
         }),

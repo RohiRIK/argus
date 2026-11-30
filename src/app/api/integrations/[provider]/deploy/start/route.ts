@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { startDeploySession } from "@/services/graph/provisioner";
 import { startAutomationDeploySession } from "@/services/graph/automation-provisioner";
-import { AUTOMATION_PROVIDER } from "@/services/graph/automation-client";
+import { dedicatedApp } from "@/services/graph/dedicated-apps";
 import { ok, fail } from "@/lib/api";
 import { ValidationError } from "@/lib/errors";
 
@@ -12,7 +12,8 @@ const bodySchema = z.object({
   appName: z.string().min(1).max(80).optional(),
   mailbox: z.string().email().optional().or(z.literal("")),
   mailboxMode: z.enum(["existing", "create"]).default("existing"),
-  scopeMode: z.enum(["all", "active"]).default("active"),
+  // Omitted: "all" for a new app, "active" for an upgrade (see defaultScopeMode).
+  scopeMode: z.enum(["all", "active"]).optional(),
 });
 
 type Ctx = { params: Promise<{ provider: string }> };
@@ -27,8 +28,10 @@ export async function POST(req: Request, { params }: Ctx) {
       throw new ValidationError("Invalid deployment parameters");
     }
 
-    if (provider === AUTOMATION_PROVIDER) {
+    const app = dedicatedApp(provider);
+    if (app) {
       const session = await startAutomationDeploySession({
+        app,
         mode: parsed.data.mode,
         appName: parsed.data.appName,
         scopeMode: parsed.data.scopeMode,

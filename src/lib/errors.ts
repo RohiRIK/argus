@@ -34,6 +34,14 @@ export class UnauthorizedError extends ArgusError {
   readonly retryable = false;
 }
 
+/** Signed in, but the role does not allow this action. */
+export class ForbiddenError extends ArgusError {
+  override name = "ForbiddenError";
+  readonly code = "ForbiddenError";
+  readonly status = 403;
+  readonly retryable = false;
+}
+
 export class NotFoundError extends ArgusError {
   override name = "NotFoundError";
   readonly code = "NotFoundError";
@@ -84,6 +92,14 @@ export class ConflictError extends ArgusError {
   readonly retryable = false;
 }
 
+/** A background part Argus needs (e.g. the run worker) is not available right now. */
+export class UnavailableError extends ArgusError {
+  override name = "UnavailableError";
+  readonly code = "UnavailableError";
+  readonly status = 503;
+  readonly retryable = true;
+}
+
 export class DispatchError extends ArgusError {
   override name = "DispatchError";
   readonly code = "DispatchError";
@@ -98,6 +114,14 @@ export class DispatchError extends ArgusError {
     this.retryable = options?.retryable ?? true;
     this.retryAfterMs = options?.retryAfterMs;
   }
+}
+
+/** The configured AI model provider rejected a request or could not be reached. */
+export class AiProviderError extends ArgusError {
+  override name = "AiProviderError";
+  readonly code = "AiProviderError";
+  readonly status = 502;
+  readonly retryable = false;
 }
 
 /** Narrow an unknown error to its retryable flag (defaults to false). */

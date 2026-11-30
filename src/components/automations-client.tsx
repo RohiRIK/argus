@@ -23,10 +23,11 @@ import { WorkloadIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import type { AutomationAction, AutomationLog, AutomationPolicy } from "@/db/schema";
 import type { AutomationRunSummary } from "@/db/dao/automations";
-import type {
-  AutomationCategory,
-  AutomationParamField,
-  AutomationRiskLevel,
+import {
+  LEGACY_ENTRA_DEVICE_DELETE_ACTION,
+  type AutomationCategory,
+  type AutomationParamField,
+  type AutomationRiskLevel,
 } from "@/services/automations/types";
 import type { PluginIconKey, RecommendedSchedule } from "@/services/reports/types";
 
@@ -188,7 +189,7 @@ export function AutomationsClient({
                   : "Automations use a separate read-write Entra app. Audit runs need it too."}
               </p>
             </div>
-            <LinkButton href="/settings/integrations" size="sm">Set up integration</LinkButton>
+            <LinkButton href="/settings/integrations/automation" size="sm">Set up integration</LinkButton>
           </CardContent>
         </Card>
       ) : (
@@ -271,7 +272,7 @@ function PoliciesTab({
               <Button
                 size="sm"
                 variant={armed === p.id ? "danger" : "outline"}
-                disabled={busy !== null}
+                disabled={busy !== null || p.status === "disabled"}
                 onClick={() => {
                   if (armed !== p.id) return setArmed(p.id);
                   setArmed(null);
@@ -550,17 +551,22 @@ function RunsTab({
                 {!detail ? (
                   <p className="text-fg-muted">Loading…</p>
                 ) : detail.actions.length === 0 ? (
-                  <p className="text-fg-muted">No changes planned. Tenant matches the policy.</p>
+                  <p className="text-fg-muted">{r.status === "interrupted" ? "No individual action outcomes were recorded." : "No changes were recorded."}</p>
                 ) : (
                   detail.actions.map((a) => (
                     <details key={a.id} className="rounded-md border border-border/50 bg-surface px-3 py-2">
                       <summary className="flex cursor-pointer flex-wrap items-center gap-2">
                         <Badge>{a.status.replace("_", " ")}</Badge>
+                        {a.irreversible && (
+                          <Badge className="border-danger/30 bg-danger/10 font-semibold uppercase tracking-wider text-danger" title="Argus cannot roll this change back" data-testid="action-irreversible">
+                            Irreversible
+                          </Badge>
+                        )}
                         <span className="font-medium text-fg">{a.targetLabel}</span>
                         <span className="text-fg-muted">
                           {a.actionType} · {a.reason}
                         </span>
-                        {a.status === "applied" && a.rollbackPayload && (
+                        {r.endedAt && a.status === "applied" && a.rollbackPayload && a.actionType !== LEGACY_ENTRA_DEVICE_DELETE_ACTION && (
                           <Button
                             size="sm"
                             variant="outline"
@@ -578,6 +584,14 @@ function RunsTab({
                           </Button>
                         )}
                       </summary>
+                      {a.actionType === LEGACY_ENTRA_DEVICE_DELETE_ACTION && a.status === "applied" && (
+                        <p className="mt-2 text-fg-muted">
+                          Recovery was not verified for this historical Entra device deletion. Check{" "}
+                          <a className="underline" href="https://learn.microsoft.com/en-us/entra/identity/devices/concept-soft-delete-devices#restore-a-soft-deleted-device">
+                            Microsoft’s recovery guidance
+                          </a>{" "}before attempting a manual restore.
+                        </p>
+                      )}
                       {a.errorMessage && <p className="mt-2 text-danger">{a.errorMessage}</p>}
                       <div className="mt-2 grid gap-2 md:grid-cols-2">
                         <pre className="overflow-x-auto rounded bg-surface-2 p-2 text-[10px]">{JSON.stringify(a.beforeState, null, 2)}</pre>

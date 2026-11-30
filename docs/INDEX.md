@@ -1,7 +1,7 @@
 # Argus Documentation
 
-> **Version:** 0.5.0
-> **Last updated:** 2026-11-25
+> **Version:** 0.6.0
+> **Last updated:** 2026-11-30
 > **Status:** Living documentation (public set)
 
 Internal PRD / specs / plans / reference / archive live locally and are gitignored.
@@ -17,6 +17,7 @@ This index lists only what ships on GitHub.
 | [Setup Guide](./04-Guides/SETUP.md) | First-time setup — get Argus running |
 | [Report catalog](./04-Guides/report-catalog.md) | Built-in reports and live-review status |
 | [Automations](./04-Guides/automations.md) | Automation catalog and safe rollout |
+| [AI investigations](./04-Guides/ai-investigations.md) | Read-only AI agents that investigate the tenant |
 
 ---
 
@@ -27,12 +28,12 @@ Deep technical documentation of every system layer.
 | Document | Covers |
 |----------|--------|
 | [ARCHITECTURE.md](./01-Architecture/ARCHITECTURE.md) | High-level system design, tech stack, deployment |
-| [SERVICES.md](./01-Architecture/SERVICES.md) | Business logic — reports, executor, scheduler, vault, graph, dispatch |
+| [SERVICES.md](./01-Architecture/SERVICES.md) | Business logic — reports, executor, scheduler, vault, graph, dispatch, automations, AI agents |
 | [DATABASE.md](./01-Architecture/DATABASE.md) | Schema, client, DAOs, migrations |
-| [API.md](./01-Architecture/API.md) | REST endpoints — every route, method, request/response |
-| [UI.md](./01-Architecture/UI.md) | Pages, components, design system, navigation |
+| [API.md](./01-Architecture/API.md) | REST endpoints — route groups, auth, the `/api/v1` proxy and OpenAPI spec |
+| [UI.md](./01-Architecture/UI.md) | Pages, components, navigation |
 | [SECURITY.md](./01-Architecture/SECURITY.md) | Vault, auth, permissions, RBAC, audit |
-| [TESTING.md](./01-Architecture/TESTING.md) | Test strategy, patterns, coverage, green gate |
+| [TESTING.md](./01-Architecture/TESTING.md) | Test strategy, patterns, green gate |
 
 ---
 
@@ -43,8 +44,9 @@ Step-by-step operational guides.
 | Document | Covers |
 |----------|--------|
 | [SETUP.md](./04-Guides/SETUP.md) | First-time setup — Entra ID, permissions, verification |
-| [report-catalog.md](./04-Guides/report-catalog.md) | Report catalog / live-review tracker |
+| [report-catalog.md](./04-Guides/report-catalog.md) | Report catalog / live-review tracker (generated with `bun run docs:catalog`) |
 | [automations.md](./04-Guides/automations.md) | Automations — setup, catalog, Audit vs Enforce, rollback |
+| [ai-investigations.md](./04-Guides/ai-investigations.md) | AI investigations — notice, providers, read-only tools, proposals, scheduling |
 
 ---
 
@@ -78,4 +80,4 @@ Step-by-step operational guides.
 
 ---
 
-**Last full public-index review:** 2026-11-24
+**Last full public-index review:** 2026-11-29

@@ -101,14 +101,14 @@ export function deliveryPreflight(settings = settingsDao.get()): DeliveryPreflig
     blockers.push({
       code: "no_mail_send",
       message: "Mail.Send is not verified — run Test Connection or grant consent.",
-      repairHref: "/settings/integrations",
+      repairHref: "/settings/integrations/reporting",
     });
   }
   if (!sender.address) {
     blockers.push({
       code: "no_sender",
       message: "No sender address — set a From address in Settings or a mailbox in Integrations.",
-      repairHref: "/settings/integrations",
+      repairHref: "/settings/integrations/reporting",
     });
   }
   return { canDeliver: blockers.length === 0, reason: blockers[0]?.message, blockers };

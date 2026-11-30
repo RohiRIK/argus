@@ -1,10 +1,12 @@
-import { z } from "zod";
+import { requireRole } from "@/services/auth/identity";
+import { automationRunSchema } from "@/lib/validation";
 import {
   automationActionsDao,
   automationLogsDao,
   automationPoliciesDao,
 } from "@/db/dao/automations";
-import { enqueueAutomationRun } from "@/services/automations/engine";
+import { automationRunsDao } from "@/db/dao/automations";
+import { enqueueAutomationRun, waitForRun } from "@/services/run-queue";
 import { ConflictError, NotFoundError } from "@/lib/errors";
 import { actorFrom, assertEnforceAllowed, recordEnforceDecision } from "@/services/automations/safety";
 import { ok, fail } from "@/lib/api";
@@ -13,10 +15,7 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-const runBodySchema = z.object({
-  mode: z.enum(["audit", "enforce"]).optional(),
-  confirmEnforce: z.boolean().optional(),
-});
+const runBodySchema = automationRunSchema;
 
 /** POST /api/automations/:id/run — trigger an immediate Audit (Dry-Run) or Enforce execution. */
 export async function POST(req: Request, { params }: Ctx) {
@@ -33,22 +32,26 @@ export async function POST(req: Request, { params }: Ctx) {
     // as switching it to enforce. Every manual enforce run is attributed to the user.
     const effectiveMode = modeOverride ?? policy.mode;
     if (effectiveMode === "enforce") {
+      requireRole(req, "admin", "run an automation in Enforce mode");
+      if (policy.status === "disabled") {
+        throw new ConflictError("This automation policy is disabled. Review previous runs before re-enabling it.");
+      }
       if (policy.mode !== "enforce") assertEnforceAllowed(policy, parsed.success ? parsed.data.confirmEnforce : undefined);
       recordEnforceDecision("automation.enforce_run", actorFrom(req), { policyId: id, policyName: policy.name });
     }
 
-    const res = await enqueueAutomationRun(policy, {
-      modeOverride,
-      trigger: "manual",
-    });
-    if (!res.ran || !res.run) {
+    const queued = enqueueAutomationRun(policy.id, { modeOverride: effectiveMode, trigger: "manual" });
+    if (!queued) {
       throw new ConflictError(`Automation policy "${policy.name}" is already running`);
     }
+    const done = await waitForRun(queued.id, { until: "done" });
+    const run = done.resultId ? automationRunsDao.findById(done.resultId) : undefined;
+    if (!run) throw new Error("The automation run finished without a run record.");
 
     return ok({
-      run: res.run,
-      actions: automationActionsDao.forRun(res.run.id),
-      logs: automationLogsDao.forRun(res.run.id),
+      run,
+      actions: automationActionsDao.forRun(run.id),
+      logs: automationLogsDao.forRun(run.id),
     });
   } catch (err) {
     return fail(err);

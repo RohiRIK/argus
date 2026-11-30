@@ -26,14 +26,17 @@ test.describe("Operator sign-in", () => {
 
     // Fresh E2E database: no account yet → create-admin form.
     await expect(page.getByRole("heading", { name: "Create the admin account" })).toBeVisible();
+    await page.getByLabel("Setup code").fill(process.env.ARGUS_SETUP_CODE!);
     await page.getByLabel("Username").fill("e2e-admin");
     await page.getByLabel("Password", { exact: true }).fill("e2e password 123");
     await page.getByLabel("Confirm password").fill("e2e password 123");
     await page.getByRole("button", { name: "Create account" }).click();
     await expect(page).toHaveURL(/\/settings$/);
-    await expect(page.getByTestId("account-card")).toContainText("e2e-admin");
+    await expect(page.locator("[data-testid=account-button]:visible")).toContainText("e2e-admin");
+    await expect(page.locator("[data-testid=account-role-label]:visible")).toHaveText("Admin");
     expect((await page.request.get("/api/jobs")).status()).toBe(200);
 
+    await page.locator("[data-testid=account-button]:visible").click();
     await page.locator("[data-testid=sign-out]:visible").click();
     await expect(page).toHaveURL(/\/login/);
     expect((await page.request.get("/api/jobs")).status()).toBe(401);

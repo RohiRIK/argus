@@ -202,7 +202,6 @@ export const liveGraphTransport: GraphTransport = {
     while (nextUrl) {
       if (pages >= MAX_PAGES) {
         truncated = true;
-        // eslint-disable-next-line no-console
         console.warn(`[argus] Graph paging hit ${MAX_PAGES}-page cap for ${path}; results truncated`);
         break;
       }

@@ -31,16 +31,21 @@ import {
 } from "@/services/graph/automation-client";
 import { resolveOrganizationName } from "@/lib/org-name";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
-import { withConcurrencyLimit } from "@/services/run-queue";
 import { getAutomation } from "./registry";
 import { renderAutomationRunHtml } from "./helpers";
 import { templatesDao } from "@/db/dao/templates";
 import { AUTOMATION_TEMPLATE_TYPE } from "@/services/report-engine/automation-template";
 import { effectiveSender } from "@/services/graph/capabilities";
 import { deliveryPreflight } from "@/services/job-readiness";
-import type { AutomationGraphTransport } from "./types";
+import { LEGACY_ENTRA_DEVICE_DELETE_ACTION, type AutomationGraphTransport, type PlannedAutomationAction } from "./types";
+
+export interface EnforceLease {
+  arm(runId: string): boolean;
+  isOwned(): boolean;
+}
 
 export interface AutomationEngineDeps {
+  enforceLease?: EnforceLease;
   transport?: AutomationGraphTransport;
   email?: EmailTransport;
   now?: () => Date;
@@ -60,14 +65,15 @@ export interface AutomationEngineDeps {
   ) => Promise<WebhookResult[]>;
 }
 
-// Per-policy overlap lock so scheduled + manual runs of the same automation policy never race.
-const g = globalThis as unknown as { __argusAutomationInFlight?: Set<string> };
-const inFlightPolicies: Set<string> = (g.__argusAutomationInFlight ??= new Set());
-
 /**
  * Defense-in-depth wrapper injected during `plan()`: guarantees a catalog plugin's
  * discovery phase can NEVER issue POST / PATCH / DELETE against Microsoft Graph.
  */
+/** A planned tenant change Argus has no rollback for. Report-only findings change nothing. */
+function isIrreversible(planned: PlannedAutomationAction): boolean {
+  return !planned.reportOnly && !planned.rollbackPayload;
+}
+
 function createReadOnlyPlanGuard(inner: AutomationGraphTransport): AutomationGraphTransport {
   const deny = (method: string) => () => {
     throw new Error(`Security violation: ${method} is forbidden during Automation plan() phase`);
@@ -81,22 +87,11 @@ function createReadOnlyPlanGuard(inner: AutomationGraphTransport): AutomationGra
   };
 }
 
-export async function enqueueAutomationRun(
-  policy: AutomationPolicy,
-  deps: AutomationEngineDeps = {},
-): Promise<{ ran: boolean; reason?: string; run?: AutomationRun }> {
-  if (inFlightPolicies.has(policy.id)) {
-    return { ran: false, reason: "already running" };
-  }
-  inFlightPolicies.add(policy.id);
-  try {
-    const run = await withConcurrencyLimit(() => runAutomationPolicy(policy, deps));
-    return { ran: true, run };
-  } finally {
-    inFlightPolicies.delete(policy.id);
-  }
-}
-
+/**
+ * Run one automation policy now, in this process. Production callers queue the
+ * run instead (enqueueAutomationRun in src/services/run-queue.ts), which adds
+ * the per-policy lock and the concurrency cap; the worker then calls this.
+ */
 export async function runAutomationPolicy(
   policy: AutomationPolicy,
   deps: AutomationEngineDeps = {},
@@ -118,6 +113,20 @@ export async function runAutomationPolicy(
 
   const logBuffer: NewAutomationLog[] = [];
   const actionBuffer: NewAutomationAction[] = [];
+  const lease = deps.enforceLease;
+  let writePhase = false;
+  const assertEnforceLease = () => {
+    if (lease && !lease.isOwned()) {
+      throw new ConflictError("This worker no longer owns the Enforce run.");
+    }
+  };
+  const guardedTransport: AutomationGraphTransport = {
+    get: (path) => transport.get(path),
+    getOne: (path) => transport.getOne(path),
+    post: (path, body) => { assertEnforceLease(); return transport.post(path, body, assertEnforceLease); },
+    patch: (path, body) => { assertEnforceLease(); return transport.patch(path, body, assertEnforceLease); },
+    delete: (path) => { assertEnforceLease(); return transport.delete(path, assertEnforceLease); },
+  };
   const log = (level: "info" | "warning" | "error", message: string) => {
     logBuffer.push({
       id: crypto.randomUUID(),
@@ -132,11 +141,12 @@ export async function runAutomationPolicy(
     status: AutomationRun["status"],
     patch: Partial<NewAutomationRun>,
   ): AutomationRun => {
+    if (writePhase) assertEnforceLease();
     const updated = automationRunsDao.finalize(
       runRow.id,
       { status, endedAt: now().toISOString(), ...patch },
       logBuffer,
-      actionBuffer,
+      actionBuffer.filter((action) => action.status === "planned" || action.status === "skipped"),
     );
     if (!updated) throw new Error(`AutomationRun ${runRow.id} vanished during finalize`);
     return updated;
@@ -173,8 +183,9 @@ export async function runAutomationPolicy(
 
     // 2. Blast-Radius Circuit Breaker check before any Graph write occurs.
     const maxActions = Math.max(1, policy.maxActionsPerRun || 25);
-    if (effectiveMode === "enforce" && planResult.actions.length > maxActions) {
-      const msg = `Circuit breaker halted ENFORCE run: ${planResult.actions.length} planned actions exceed policy maxActionsPerRun (${maxActions}). Review the planned snapshot or raise maxActionsPerRun.`;
+    const enforceableCount = planResult.actions.filter((action) => !action.reportOnly).length;
+    if (effectiveMode === "enforce" && enforceableCount > maxActions) {
+      const msg = `Circuit breaker halted ENFORCE run: ${enforceableCount} planned actions exceed policy maxActionsPerRun (${maxActions}). Review the planned snapshot or raise maxActionsPerRun.`;
       log("error", msg);
       for (const planned of planResult.actions) {
         actionBuffer.push({
@@ -190,7 +201,8 @@ export async function runAutomationPolicy(
           beforeState: planned.beforeState,
           afterState: planned.plannedAfterState ?? null,
           rollbackPayload: planned.rollbackPayload ?? null,
-          errorMessage: "Halted by maxActionsPerRun circuit breaker",
+          irreversible: isIrreversible(planned),
+          errorMessage: planned.reportOnly ? null : "Halted by maxActionsPerRun circuit breaker",
           createdAt: now().toISOString(),
         });
       }
@@ -224,6 +236,7 @@ export async function runAutomationPolicy(
           beforeState: planned.beforeState,
           afterState: planned.plannedAfterState ?? null,
           rollbackPayload: planned.rollbackPayload ?? null,
+          irreversible: isIrreversible(planned),
           createdAt: now().toISOString(),
         });
       }
@@ -233,14 +246,17 @@ export async function runAutomationPolicy(
           `AUDIT (Dry-Run) recorded ${planResult.actions.length} planned remediation item(s) without mutating Microsoft Graph.`,
         );
       }
+      const irreversibleCount = planResult.actions.filter(isIrreversible).length;
+      if (irreversibleCount > 0) {
+        log(
+          "warning",
+          `${irreversibleCount} planned change(s) are IRREVERSIBLE: Argus cannot roll them back after Enforce.`,
+        );
+      }
     } else {
       // ENFORCE mode: apply each planned action sequentially, recording before/after + rollback payloads.
       for (const planned of planResult.actions) {
-        const applyStart = performance.now();
-        try {
-          const applied = await def.apply(transport, planned, policy.params);
-          totalLatencyMs += Math.round(performance.now() - applyStart);
-          appliedCount++;
+        if (planned.reportOnly) {
           actionBuffer.push({
             id: crypto.randomUUID(),
             runId: runRow.id,
@@ -249,39 +265,78 @@ export async function runAutomationPolicy(
             targetId: planned.targetId,
             targetLabel: planned.targetLabel,
             actionType: planned.actionType,
-            status: "applied",
-            reason: planned.reason,
-            beforeState: planned.beforeState,
-            afterState: applied.afterState,
-            rollbackPayload:
-              applied.rollbackPayload !== undefined
-                ? applied.rollbackPayload
-                : (planned.rollbackPayload ?? null),
-            createdAt: now().toISOString(),
-          });
-          log("info", `Applied ${planned.actionType} on "${planned.targetLabel}"`);
-        } catch (err) {
-          totalLatencyMs += Math.round(performance.now() - applyStart);
-          failedCount++;
-          const errMsg = err instanceof Error ? err.message : String(err);
-          actionBuffer.push({
-            id: crypto.randomUUID(),
-            runId: runRow.id,
-            policyId: policy.id,
-            targetType: planned.targetType,
-            targetId: planned.targetId,
-            targetLabel: planned.targetLabel,
-            actionType: planned.actionType,
-            status: "failed",
+            status: "skipped",
             reason: planned.reason,
             beforeState: planned.beforeState,
             afterState: null,
-            rollbackPayload: planned.rollbackPayload ?? null,
-            errorMessage: errMsg,
+            rollbackPayload: null,
             createdAt: now().toISOString(),
           });
-          log("error", `Failed ${planned.actionType} on "${planned.targetLabel}": ${errMsg}`);
+          continue;
         }
+        // Disable replay before the first possible Graph mutation. Any crash
+        // after this point must be reconciled, even if it happened before the send.
+        if (!writePhase && lease && !lease.arm(runRow.id)) {
+          throw new ConflictError("This worker no longer owns the Enforce run.");
+        }
+        if (!writePhase) {
+          writePhase = true;
+          automationRunsDao.update(runRow.id, {
+            evaluatedCount: planResult.evaluatedCount,
+            plannedCount: planResult.actions.length,
+            summaryText: planResult.summary,
+          });
+        }
+        assertEnforceLease();
+        const intent = automationActionsDao.create({
+          id: crypto.randomUUID(),
+          runId: runRow.id,
+          policyId: policy.id,
+          targetType: planned.targetType,
+          targetId: planned.targetId,
+          targetLabel: planned.targetLabel,
+          actionType: planned.actionType,
+          status: "unconfirmed",
+          reason: planned.reason,
+          beforeState: planned.beforeState,
+          afterState: null,
+          rollbackPayload: planned.rollbackPayload ?? null,
+          irreversible: isIrreversible(planned),
+          errorMessage: "Graph outcome not recorded. Verify the target in Microsoft 365 before retrying or restoring it.",
+          createdAt: now().toISOString(),
+        });
+
+        const applyStart = performance.now();
+        // Do not catch journal persistence errors as if they were Graph errors.
+        const outcome = await def.apply(guardedTransport, planned, policy.params).then(
+          (value) => ({ ok: true as const, value }),
+          (error: unknown) => ({ ok: false as const, error }),
+        );
+        totalLatencyMs += Math.round(performance.now() - applyStart);
+        if (outcome.ok) {
+          const { afterState, rollbackPayload } = outcome.value;
+          const finalRollback = rollbackPayload === undefined ? intent.rollbackPayload : rollbackPayload;
+          const saved = automationActionsDao.recordApplyOutcome(intent.id, "applied", {
+            afterState,
+            rollbackPayload: finalRollback,
+            irreversible: !finalRollback,
+            errorMessage: null,
+          });
+          if (!saved) throw new Error("Could not save the applied automation action.");
+          actionBuffer.push(saved);
+          appliedCount++;
+          log("info", `Applied ${planned.actionType} on "${planned.targetLabel}"`);
+        } else {
+          // A stale worker cannot tell whether the request it lost was accepted.
+          assertEnforceLease();
+          const message = outcome.error instanceof Error ? outcome.error.message : String(outcome.error);
+          const saved = automationActionsDao.recordApplyOutcome(intent.id, "failed", { errorMessage: message });
+          if (!saved) throw new Error("Could not save the failed automation action.");
+          actionBuffer.push(saved);
+          failedCount++;
+          log("error", `Failed ${planned.actionType} on "${planned.targetLabel}": ${message}`);
+        }
+        assertEnforceLease();
       }
 
       if (appliedCount > 0 || failedCount > 0) {
@@ -357,8 +412,10 @@ export async function runAutomationPolicy(
     let webhookDelivered = false;
     let webhookError: string | null = null;
 
-    const mutedWindow = isMuted(maintenanceWindowsDao.list(), now(), s.timezone || "UTC");
-    if (shouldNotify && !mutedWindow) {
+    // isMuted returns { muted, reason }; testing the object itself muted every notification.
+    const mute = isMuted(maintenanceWindowsDao.list(), now(), s.timezone || "UTC");
+    if (shouldNotify && mute.muted) log("info", `Notification muted by maintenance window "${mute.reason}"`);
+    if (shouldNotify && !mute.muted) {
       const resolver = deps.resolveRecipients ?? resolveJobRecipients;
       const resolved = await resolver({
         directRecipients: policy.recipients,
@@ -442,6 +499,8 @@ export async function runAutomationPolicy(
       ...(failedCount > 0 ? { errorMessage: `${failedCount} remediation action(s) failed` } : {}),
     });
   } catch (err) {
+    // The queue atomically records the interrupted run and disables the policy.
+    if (writePhase && lease) throw err;
     const message = err instanceof Error ? err.message : String(err);
     log("error", `Automation failed: ${message}`);
     return finalize("failed", {
@@ -465,8 +524,18 @@ export async function rollbackAutomationAction(
 
   const action = automationActionsDao.findById(actionId);
   if (!action) throw new NotFoundError(`Automation action ${actionId} not found`);
+  const sourceRun = automationRunsDao.findById(action.runId);
+  if (!sourceRun?.endedAt) {
+    throw new ConflictError("Wait for the automation run to finish before rolling back its actions.");
+  }
   if (action.status !== "applied") {
     throw new ConflictError(`Only "applied" actions can be rolled back (current status: ${action.status})`);
+  }
+  // Old device deletes recorded a restore instruction without verifying a soft delete.
+  if (action.actionType === LEGACY_ENTRA_DEVICE_DELETE_ACTION) {
+    throw new ValidationError(
+      "Argus did not verify recovery for this historical Entra device deletion. Check Microsoft Entra's deleted devices before attempting manual recovery.",
+    );
   }
   if (!action.rollbackPayload) {
     throw new ValidationError(`Action "${action.actionType}" does not have a reversible Graph rollback payload`);

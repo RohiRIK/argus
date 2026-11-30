@@ -1,9 +1,7 @@
 import { requiredScopes } from "@/services/graph/connection-test";
 import { DIRECTORY_WRITE_SCOPES, directoryWritesEnabled, scopeGroups } from "@/services/graph/capabilities";
-import {
-  AUTOMATION_PROVIDER,
-  requiredAutomationScopes,
-} from "@/services/graph/automation-client";
+import { dedicatedApp } from "@/services/graph/dedicated-apps";
+import { appVaultKeys } from "@/services/graph/entra-apps";
 import { buildConsentSetupSnippet } from "@/lib/graph-consent";
 import { vaultService } from "@/services/vault/vault";
 import { ok, fail } from "@/lib/api";
@@ -24,10 +22,11 @@ type Ctx = { params: Promise<{ provider: string }> };
 export async function GET(req: Request, { params }: Ctx) {
   try {
     const { provider } = await params;
-    if (provider === AUTOMATION_PROVIDER) {
+    const app = dedicatedApp(provider);
+    if (app) {
       const all = new URL(req.url).searchParams.get("all") === "1";
-      const scopes = await requiredAutomationScopes({ activeOnly: !all });
-      const clientId = vaultService.get("auto_clientId") ?? "";
+      const scopes = await app.requiredScopes({ activeOnly: !all });
+      const clientId = vaultService.get(appVaultKeys(app.profile).clientId) ?? "";
       return ok({
         scopes,
         activeOnly: !all,

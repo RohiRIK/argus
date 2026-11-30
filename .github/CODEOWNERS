@@ -1,0 +1,5 @@
+# Default review routing for Argus.
+* @RohiRIK
+
+# Keep workflow and ownership changes routed to the repository maintainer.
+/.github/ @RohiRIK

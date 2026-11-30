@@ -16,7 +16,7 @@ import {
 export const disabledUserLicenseGroupReclaimAutomation: AutomationDefinition = {
   apiVersion: "argus.automation/v1",
   id: "disabled-user-license-group-reclaim",
-  version: "1.0.0",
+  version: "1.1.0",
   name: "Disabled User License & Group Reclaim",
   category: "licensing",
   riskLevel: "medium",
@@ -128,51 +128,49 @@ export const disabledUserLicenseGroupReclaimAutomation: AutomationDefinition = {
 
       if (removableLicenses.length === 0 && removableGroups.length === 0) continue;
 
-      const skuLabels = removableLicenses.map(
-        (l) => skuNameById.get(l.skuId.toLowerCase()) ?? l.skuId,
-      );
-      const parts: string[] = [];
-      if (skuLabels.length) parts.push(`${skuLabels.length} direct SKU(s) [${skuLabels.join(", ")}]`);
-      if (removableGroups.length) parts.push(`${removableGroups.length} cloud group(s)`);
-
+      // One action per change, each with its own rollbackPayload: the engine replays exactly
+      // one Graph request per rollback, and a failed group removal must not hide the others.
       const label = u.userPrincipalName ?? u.displayName ?? u.id;
-      actions.push({
-        targetType: "disabledUser",
-        targetId: u.id,
-        targetLabel: label,
-        actionType: "reclaim_licenses_and_groups",
-        reason: `Disabled account still holds ${parts.join(" + ")}`,
-        beforeState: {
-          userId: u.id,
-          userPrincipalName: u.userPrincipalName ?? null,
-          removedLicenses: removableLicenses,
-          removedGroups: removableGroups,
-        },
-        plannedAfterState: {
-          userId: u.id,
-          reclaimedSkuIds: removableLicenses.map((l) => l.skuId),
-          removedGroupIds: removableGroups.map((g) => g.id),
-        },
-        rollbackPayload:
-          removableLicenses.length > 0
-            ? {
-                method: "POST",
-                path: `/users/${u.id}/assignLicense`,
-                body: {
-                  addLicenses: removableLicenses.map((l) => ({
-                    skuId: l.skuId,
-                    disabledPlans: l.disabledPlans ?? [],
-                  })),
-                  removeLicenses: [],
-                },
-                description: `Re-assign reclaimed SKU(s) [${skuLabels.join(", ")}] to "${label}"`,
-              }
-            : null,
-        meta: {
-          removeSkuIds: removableLicenses.map((l) => l.skuId),
-          removeGroupIds: removableGroups.map((g) => g.id),
-        },
-      });
+      if (removableLicenses.length > 0) {
+        const skuLabels = removableLicenses.map((l) => skuNameById.get(l.skuId.toLowerCase()) ?? l.skuId);
+        actions.push({
+          targetType: "disabledUser",
+          targetId: u.id,
+          targetLabel: label,
+          actionType: "reclaim_direct_licenses",
+          reason: `Disabled account still holds ${skuLabels.length} direct SKU(s) [${skuLabels.join(", ")}]`,
+          beforeState: { userId: u.id, userPrincipalName: u.userPrincipalName ?? null, removedLicenses: removableLicenses },
+          plannedAfterState: { userId: u.id, reclaimedSkuIds: removableLicenses.map((l) => l.skuId) },
+          rollbackPayload: {
+            method: "POST",
+            path: `/users/${u.id}/assignLicense`,
+            body: {
+              addLicenses: removableLicenses.map((l) => ({ skuId: l.skuId, disabledPlans: l.disabledPlans ?? [] })),
+              removeLicenses: [],
+            },
+            description: `Re-assign reclaimed SKU(s) [${skuLabels.join(", ")}] to "${label}"`,
+          },
+          meta: { removeSkuIds: removableLicenses.map((l) => l.skuId) },
+        });
+      }
+      for (const g of removableGroups) {
+        actions.push({
+          targetType: "disabledUser",
+          targetId: u.id,
+          targetLabel: `${label} → ${g.displayName}`,
+          actionType: "remove_group_member",
+          reason: `Disabled account is still a member of cloud group "${g.displayName}"`,
+          beforeState: { userId: u.id, userPrincipalName: u.userPrincipalName ?? null, groupId: g.id, groupName: g.displayName, member: true },
+          plannedAfterState: { userId: u.id, groupId: g.id, member: false },
+          rollbackPayload: {
+            method: "POST",
+            path: `/groups/${g.id}/members/$ref`,
+            body: { "@odata.id": `https://graph.microsoft.com/v1.0/directoryObjects/${u.id}` },
+            description: `Re-add "${label}" to group "${g.displayName}"`,
+          },
+          meta: { removeGroupIds: [g.id] },
+        });
+      }
     }
 
     return {
@@ -180,7 +178,7 @@ export const disabledUserLicenseGroupReclaimAutomation: AutomationDefinition = {
       summary:
         actions.length === 0
           ? `Evaluated ${evaluated} disabled user account(s); zero reclaimable direct licenses or cloud groups found.`
-          : `Identified ${actions.length} disabled user account(s) with reclaimable licenses/groups.`,
+          : `Identified ${actions.length} license/group change(s) on ${new Set(actions.map((a) => a.targetId)).size} disabled user account(s).`,
       actions,
     };
   },
@@ -200,11 +198,7 @@ export const disabledUserLicenseGroupReclaimAutomation: AutomationDefinition = {
     }
 
     return {
-      afterState: {
-        userId: action.targetId,
-        reclaimedSkuIds: removeSkuIds,
-        removedGroupIds: removeGroupIds,
-      },
+      afterState: action.plannedAfterState ?? { userId: action.targetId },
       rollbackPayload: action.rollbackPayload ?? null,
     };
   },
@@ -603,6 +597,7 @@ export const expiredAppSecretHygieneAutomation: AutomationDefinition = {
             },
             plannedAfterState: { removedKeyId: cred.keyId },
             rollbackPayload: null,
+            irreversible: true,
             meta: { kind: "secret", appObjectId: app.id, keyId: cred.keyId },
           });
         }
@@ -797,16 +792,16 @@ export const ownerlessM365GroupAutomation: AutomationDefinition = {
 export const staleDeviceHygieneAutomation: AutomationDefinition = {
   apiVersion: "argus.automation/v1",
   id: "stale-device-hygiene",
-  version: "1.0.0",
+  version: "1.1.0",
   name: "Stale Intune & Entra Device Lifecycle Hygiene",
   category: "devices",
   riskLevel: "medium",
   description:
-    "Retires stale Intune managed devices inactive beyond N days and soft-deletes abandoned cloud-only Entra device records while automatically protecting Autopilot (ZTDID) and Hybrid AD-synced endpoints.",
+    "Retires stale Intune managed devices and reports stale cloud Entra device records without deleting them. Autopilot and on-premises-synced Entra devices are excluded from the Entra findings.",
   requiredPermissions: [
     "DeviceManagementManagedDevices.ReadWrite.All",
     "DeviceManagementManagedDevices.PrivilegedOperations.All",
-    "Device.ReadWrite.All",
+    "Device.Read.All",
   ],
   recommendedSchedule: "weekly",
   recommendedMode: "audit",
@@ -825,9 +820,9 @@ export const staleDeviceHygieneAutomation: AutomationDefinition = {
     },
     {
       key: "deleteEntraAfterDays",
-      label: "Soft-Delete Cloud Entra Devices Inactive > N Days",
+      label: "Report Cloud Entra Devices Inactive > N Days",
       type: "number",
-      description: "Soft-delete Entra device objects inactive beyond N days (skips Autopilot & on-prem synced).",
+      description: "Report inactive Entra devices without deleting them in Audit or Enforce (0 to skip Entra findings).",
       defaultValue: 180,
     },
     {
@@ -846,6 +841,7 @@ export const staleDeviceHygieneAutomation: AutomationDefinition = {
 
     const actions: PlannedAutomationAction[] = [];
     let evaluated = 0;
+    let entraFindings = 0;
 
     if (retireDays >= 30) {
       try {
@@ -878,6 +874,7 @@ export const staleDeviceHygieneAutomation: AutomationDefinition = {
               },
               plannedAfterState: { retired: true },
               rollbackPayload: null,
+              irreversible: true,
               meta: { stage: "intune" },
             });
           }
@@ -910,24 +907,19 @@ export const staleDeviceHygieneAutomation: AutomationDefinition = {
         const staleDays = daysSinceIso(dev.approximateLastSignInDateTime);
         if (staleDays !== null && staleDays >= deleteDays) {
           const label = dev.displayName ?? dev.deviceId ?? dev.id;
+          entraFindings++;
           actions.push({
             targetType: "entraDevice",
             targetId: dev.id,
             targetLabel: `${label} (${dev.operatingSystem ?? "Entra"})`,
-            actionType: "delete_stale_entra_device",
-            reason: `Cloud Entra device inactive for ${staleDays} days (threshold: ${deleteDays}d)`,
+            actionType: "report_stale_entra_device",
+            reportOnly: true,
+            reason: `Cloud Entra device inactive for ${staleDays} days (threshold: ${deleteDays}d). Report only: deletion is disabled because recovery is not guaranteed.`,
             beforeState: {
               id: dev.id,
               deviceId: dev.deviceId ?? null,
               displayName: dev.displayName ?? null,
               approximateLastSignInDateTime: dev.approximateLastSignInDateTime ?? null,
-            },
-            plannedAfterState: { deletedToRecycleBin: true },
-            rollbackPayload: {
-              method: "POST",
-              path: `/directory/deletedItems/${dev.id}/restore`,
-              body: {},
-              description: `Restore soft-deleted Entra device "${label}" from 30-day recycle bin`,
             },
             meta: { stage: "entra" },
           });
@@ -940,20 +932,21 @@ export const staleDeviceHygieneAutomation: AutomationDefinition = {
       summary:
         actions.length === 0
           ? `Evaluated ${evaluated} endpoint(s); zero stale devices exceeded cleanup thresholds.`
-          : `Identified ${actions.length} stale endpoint(s) across ${evaluated} evaluated device(s).`,
+          : `Evaluated ${evaluated} endpoint(s): ${actions.length - entraFindings} Intune retire candidate(s), ${entraFindings} Entra report-only finding(s). Entra devices are not deleted.`,
       actions,
     };
   },
 
   async apply(transport, action) {
-    if (action.meta?.stage === "intune") {
-      await transport.post(`/deviceManagement/managedDevices/${action.targetId}/retire`, {});
-      return { afterState: { retired: true }, rollbackPayload: null };
+    if (
+      action.reportOnly ||
+      action.meta?.stage !== "intune" ||
+      action.targetType !== "managedDevice" ||
+      action.actionType !== "retire_intune_device"
+    ) {
+      throw new Error("Only Intune retire actions can be enforced; stale Entra devices are report-only.");
     }
-    await transport.delete(`/devices/${action.targetId}`);
-    return {
-      afterState: { deletedToRecycleBin: true },
-      rollbackPayload: action.rollbackPayload ?? null,
-    };
+    await transport.post(`/deviceManagement/managedDevices/${action.targetId}/retire`, {});
+    return { afterState: { retired: true }, rollbackPayload: null };
   },
 };

@@ -1,0 +1,1 @@
+ALTER TABLE `automation_actions` ADD `irreversible` integer DEFAULT false NOT NULL;

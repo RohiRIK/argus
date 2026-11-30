@@ -1,11 +1,11 @@
 # Argus — Knowledge Base
 
-**Updated:** 2026-11-24
-**Version:** 0.5.0
+**Updated:** 2026-11-30
+**Version:** 0.6.0
 
 ## Overview
 
-Self-hosted Microsoft 365 admin notification and reporting system. Bun 1.3 + Next.js 16 App Router (`--webpack`) + SQLite/Drizzle ORM, single non-root Docker container (`linux/amd64` + `linux/arm64`). Jenkins-inspired operational model: Catalog → Jobs → Executions → Logs.
+Self-hosted Microsoft 365 admin notification and reporting system. Bun 1.3 + Next.js 16 App Router (`--webpack`) + SQLite/Drizzle ORM, non-root Docker image (`linux/amd64` + `linux/arm64`) run as a web and a worker container. Jenkins-inspired operational model: Catalog → Jobs → Executions → Logs.
 
 ## Stack
 
@@ -15,7 +15,7 @@ Self-hosted Microsoft 365 admin notification and reporting system. Bun 1.3 + Nex
 | Framework | Next.js 16 (App Router, React 19, `--webpack`) |
 | Lang | TypeScript 5.6 (`strict`) |
 | DB | SQLite + WAL (`bun:sqlite` via runtime `createRequire`) |
-| ORM | Drizzle ORM 0.36 (`14` tables, `15` migrations) |
+| ORM | Drizzle ORM 0.36 (`26` tables, migrations `0000`–`0030`) |
 | Styling | Tailwind CSS (Operator editorial design system, 5 themes + dark/light) |
 | Icon system | In-house inline SVG (`src/components/icons.tsx`, no icon library) |
 | Scheduler | `node-cron` + bounded run queue (`enqueueRun`) |
@@ -29,12 +29,12 @@ src/
 ├── app/           # Next.js App Router pages + thin API route handlers
 ├── components/    # UI client components + custom SVG icons
 ├── config/        # Zod env parser (uncached for test isolation; ARGUS_ENV, PORT, ARGUS_MASTER_KEY)
-├── db/            # Schema (18 tables) + Drizzle DAOs (12 modules) + client + migrations/seed
+├── db/            # Schema (26 tables) + Drizzle DAOs (19 modules) + client + migrations/seed
 ├── lib/           # Utilities (errors, API helpers, cron, validation, request-origin, graph-consent)
 └── services/      # Business logic (executor, scheduler, run-queue, backup, reports, automations, graph, dispatch, vault)
-tests/             # 52 unit/integration test files (393 tests, bun test)
+tests/             # 87 unit/integration test files (821 tests, bun test)
 e2e/               # Playwright E2E + VR specs (playwright.config.ts)
-drizzle/           # generated SQLite migrations (0000–0020)
+drizzle/           # generated SQLite migrations (0000–0030)
 ```
 
 ## Where To Look
@@ -48,9 +48,11 @@ drizzle/           # generated SQLite migrations (0000–0020)
 | Email/webhook dispatch | `src/services/dispatch/` | `email.ts` (`sendMail` retry), `alerts.ts`, `webhook.ts` |
 | Encrypted vault | `src/services/vault/` | AES-256-GCM + cache invalidation |
 | Executor + scheduler | `src/services/executor.ts`, `scheduler.ts`, `run-queue.ts` | recipient group expansion, bounded concurrency, `409` overlap lock |
-| DB schema & DAOs | `src/db/schema.ts`, `src/db/dao/` | 18 tables, 12 DAOs (`automations.ts`, `recipient-groups.ts`, `maintenance-windows.ts`, etc.) |
+| DB schema & DAOs | `src/db/schema.ts`, `src/db/dao/` | 26 tables, 19 DAOs (`automations.ts`, `recipient-groups.ts`, `maintenance-windows.ts`, etc.) |
 | API routes | `src/app/api/` | Thin handlers using `ok()`/`fail()` & `parseBody()` |
-| Settings & onboarding | `src/app/settings/` | General + maintenance windows, Recipients (Entra groups), Integrations (`Quick Setup` \| `Advanced`) |
+| Settings & onboarding | `src/app/settings/` | General, Recipients, Integrations (one page per Entra app: reporting, automation, AI agents), AI, Backups, API |
+| AI investigations | `src/services/agents/`, `src/services/ai/` | read-only agent runner, providers, model connections; proposals → Audit-mode policies |
+| Run queue & worker | `src/services/run-queue.ts`, `worker.ts`, `scripts/worker.ts` | durable `run_queue`, leases, `ARGUS_PROCESS_ROLE` web/worker/all |
 | Tests & E2E | `tests/`, `e2e/` | `bun test tests/`, `bun run e2e:app` |
 
 ## Conventions & Anti-Patterns
@@ -69,8 +71,8 @@ bun run build        # Production build (--webpack)
 bun run start        # Serve production build
 bun run typecheck    # tsc --noEmit
 bun run lint         # eslint src
-bun test tests/      # Unit/integration tests (343 tests across 47 files)
-bun run e2e:app      # Playwright functional specs (26 tests)
+bun test tests/      # Unit/integration tests (821 tests across 87 files)
+bun run e2e:app      # Playwright functional specs (48 tests; 62 with VR)
 bun run db:migrate   # Apply Drizzle migrations
 bun run db:seed      # Seed defaults (26 templates + integration)
 bun run db:generate  # Generate Drizzle migrations

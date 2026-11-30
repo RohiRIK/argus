@@ -2,7 +2,6 @@ import { eq, and, desc } from "drizzle-orm";
 import { getDb, getRawDb } from "../client";
 import { jobs, templates, templateVersions, type Template, type TemplateVersion } from "../schema";
 import {
-  MANAGED_DEFAULT_HASH,
   SHARED_DEFAULT_TYPES,
   isKnownDefaultContent,
   managedDefaultFor,

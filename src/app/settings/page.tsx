@@ -5,7 +5,6 @@ import Link from "next/link";
 import { IconAlert } from "@/components/icons";
 import { Card, CardContent, CardHeader, CardTitle, Button, Input, Label, Segmented, Select } from "@/components/ui/primitives";
 import { ThemePicker } from "@/components/theme-picker";
-import { AccountCard } from "@/components/account-card";
 import { BackupImportPreview, type ImportPreviewData } from "@/components/backup-import-preview";
 
 interface GeneralState {
@@ -412,7 +411,7 @@ export default function GeneralSettingsPage() {
                 onChange={(e) => setState((s) => ({ ...s, retentionDays: e.target.value }))}
                 data-testid="retention-days"
               />
-              <p className="mt-1 text-[11px] text-fg-muted/60">Baseline history older than this is pruned (min 7).</p>
+              <p className="mt-1 text-[11px] text-fg-muted/60">Run history older than this is deleted daily (min 7; audit log kept 365+).</p>
             </div>
           </div>
 
@@ -474,8 +473,6 @@ export default function GeneralSettingsPage() {
           </div>
         </CardContent>
       </Card>
-
-      <AccountCard />
 
       <Card data-testid="maintenance-windows-card">
         <CardHeader>

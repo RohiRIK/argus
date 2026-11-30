@@ -1,4 +1,4 @@
-import { eq, desc, inArray, and, isNull, lt } from "drizzle-orm";
+import { eq, desc, inArray, and, isNull, lt, sql } from "drizzle-orm";
 import { getDb, getRawDb } from "../client";
 import {
   automationPolicies,
@@ -40,6 +40,9 @@ const RUN_SUMMARY_COLUMNS = {
 };
 
 const nowIso = () => new Date().toISOString();
+const noActiveQueueOwner = sql`NOT EXISTS (
+  SELECT 1 FROM run_queue q WHERE q.result_id = ${automationRuns.id} AND q.kind = 'automation' AND q.status = 'running'
+)`;
 
 export const automationPoliciesDao = {
   findAll(): AutomationPolicy[] {
@@ -115,8 +118,8 @@ export const automationRunsDao = {
   },
 
   /**
-   * Atomically persist run logs, per-target pre/post JSON snapshots, and terminal
-   * run state in a single SQLite WAL transaction.
+   * Atomically persist final status, logs, and any non-journaled actions.
+   * Do not overwrite a terminal state written by recovery.
    */
   finalize(
     id: string,
@@ -125,9 +128,12 @@ export const automationRunsDao = {
     actionRows: NewAutomationAction[] = [],
   ): AutomationRun | undefined {
     return getDb().transaction((tx) => {
+      const updated = tx.update(automationRuns).set(patch)
+        .where(and(eq(automationRuns.id, id), isNull(automationRuns.endedAt))).returning().get();
+      if (!updated) return undefined;
       if (logRows.length) tx.insert(automationLogs).values(logRows).run();
       if (actionRows.length) tx.insert(automationActions).values(actionRows).run();
-      return tx.update(automationRuns).set(patch).where(eq(automationRuns.id, id)).returning().get();
+      return updated;
     });
   },
 
@@ -140,7 +146,12 @@ export const automationRunsDao = {
     const open = getDb()
       .select()
       .from(automationRuns)
-      .where(and(isNull(automationRuns.endedAt), lt(automationRuns.startedAt, startedBefore)))
+      .where(and(
+        isNull(automationRuns.endedAt),
+        lt(automationRuns.startedAt, startedBefore),
+        // An active worker may still be sending to Graph. Queue recovery owns these runs.
+        noActiveQueueOwner,
+      ))
       .all();
     const endedAt = new Date().toISOString();
     const out: AutomationRun[] = [];
@@ -155,7 +166,7 @@ export const automationRunsDao = {
               ? "Argus stopped during this audit run. Nothing was changed; run it again."
               : "Argus stopped during this run. Some changes may already be applied — review its actions before running it again.",
         })
-        .where(and(eq(automationRuns.id, r.id), isNull(automationRuns.endedAt)))
+        .where(and(eq(automationRuns.id, r.id), isNull(automationRuns.endedAt), noActiveQueueOwner))
         .returning()
         .get();
       if (updated) out.push(updated);
@@ -246,6 +257,30 @@ export const automationRunsDao = {
 };
 
 export const automationActionsDao = {
+  create(action: NewAutomationAction): AutomationAction {
+    return getDb().insert(automationActions).values(action).returning().get();
+  },
+
+  /** Resolve one journal entry and keep run counters accurate even if the
+   * already-issued Graph call returns after recovery marked the run interrupted. */
+  recordApplyOutcome(
+    id: string,
+    status: "applied" | "failed",
+    patch: Partial<Pick<AutomationAction, "afterState" | "errorMessage" | "rollbackPayload" | "irreversible">>,
+  ): AutomationAction | undefined {
+    return getDb().transaction((tx) => {
+      const action = tx.update(automationActions).set({ status, ...patch })
+        .where(and(eq(automationActions.id, id), eq(automationActions.status, "unconfirmed")))
+        .returning().get();
+      if (!action) return undefined;
+      const counts = status === "applied"
+        ? { appliedCount: sql`${automationRuns.appliedCount} + 1` }
+        : { failedCount: sql`${automationRuns.failedCount} + 1` };
+      tx.update(automationRuns).set(counts).where(eq(automationRuns.id, action.runId)).run();
+      return action;
+    });
+  },
+
   forRun(runId: string): AutomationAction[] {
     return getDb()
       .select()

@@ -41,7 +41,6 @@ export function seed(): {
 if (import.meta.main) {
   try {
     const result = seed();
-    // eslint-disable-next-line no-console
     console.log(
       `[argus] seed: ${result.templates} template(s) created, ${result.upgraded} managed template(s) upgraded, ` +
         `${result.updatesAvailable} operator-owned template(s) with a newer default available, ` +

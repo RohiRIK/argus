@@ -11,8 +11,8 @@ test.describe("Argus — navigation & workflows", () => {
     await page.getByTestId("nav-templates").click();
     await expect(page).toHaveURL(/\/templates/);
 
-    await page.getByTestId("nav-logs").click();
-    await expect(page).toHaveURL(/\/logs$/);
+    await page.getByTestId("nav-activity").click();
+    await expect(page).toHaveURL(/\/activity$/);
 
     await page.getByTestId("nav-settings").click();
     await expect(page).toHaveURL(/\/settings$/);
@@ -84,11 +84,14 @@ test.describe("Argus — navigation & workflows", () => {
     await page.getByTestId("settings-tab-integrations").click();
     await expect(page).toHaveURL(/\/settings\/integrations$/);
     await expect(page.getByTestId("integrations-panel")).toBeVisible();
+    await expect(page.getByTestId("one-click-deploy")).toHaveCount(0);
+    await page.getByTestId("reporting-integration-overview").getByRole("link").click();
+    await expect(page).toHaveURL(/\/settings\/integrations\/reporting$/);
     await expect(page.getByTestId("m365-status")).toBeVisible();
 
-    // Quick Setup is clean by default; manual credentials and permissions live under Advanced.
+    // The detail page hides manual credentials and consent tools until expanded.
     await expect(page.getByTestId("one-click-deploy")).toBeVisible();
-    await expect(page.getByTestId("manual-creds-panel")).toHaveCount(0);
+    await expect(page.getByTestId("manual-creds-panel")).toBeHidden();
 
     await page.getByTestId("seg-advanced").click();
     await expect(page.getByTestId("permissions-panel")).toBeVisible();
@@ -180,8 +183,7 @@ test.describe("Argus — navigation & workflows", () => {
   });
 
   test("settings Test Connection reports a result", async ({ page }) => {
-    await page.goto("/settings/integrations");
-    await page.getByTestId("seg-advanced").click();
+    await page.goto("/settings/integrations/reporting");
     await page.getByRole("button", { name: "Test Connection" }).click();
     await expect(page.getByTestId("connection-result")).toBeVisible({ timeout: 10_000 });
   });
@@ -259,7 +261,7 @@ test.describe("Argus — navigation & workflows", () => {
       const overflowDash = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
       expect(overflowDash).toBe(false);
 
-      await page.goto("/settings/integrations");
+      await page.goto("/settings/integrations/reporting");
       await expect(page.getByTestId("one-click-deploy")).toBeVisible();
       await expect(page.getByTestId("deploy-azure-btn")).toBeVisible();
       await page.getByTestId("seg-advanced").click();
@@ -295,7 +297,7 @@ test.describe("Argus — navigation & workflows", () => {
       page.getByTestId("job-recipient-groups").getByRole("button", { name: /SecOps E2E Group/ }),
     ).toHaveClass(/border-primary/);
 
-    await page.goto("/settings/integrations");
+    await page.goto("/settings/integrations/reporting");
     await page.getByTestId("seg-advanced").click();
     const panel = page.getByTestId("sender-mailbox-panel");
     await panel.getByText("Create dedicated mailbox").click();

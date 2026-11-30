@@ -14,14 +14,18 @@ import { CatalogClient, type CatalogJobRef, type CatalogReport } from "@/compone
 import type { CatalogAutomationItem } from "@/components/automations-client";
 import { automationIntegrationInfo } from "@/app/automations/view";
 import { parseCatalogTypeParam, type CatalogRunnerRef } from "@/lib/catalog-items";
+import { aiConfigService } from "@/services/ai/config";
+import { AGENT_TEMPLATES } from "@/services/agents/templates";
+import { agentsDao } from "@/db/dao/agents";
 
 export const dynamic = "force-dynamic";
 
 type PageProps = { searchParams: Promise<Record<string, string | string[] | undefined>> };
 
-/** One catalog: read-only report plugins and tenant-changing automations (`?type=report|automation`). */
+/** One catalog: read-only report plugins and tenant-changing automations (`?type=report|automation|agent`). */
 export default async function CatalogPage({ searchParams }: PageProps) {
-  const initialType = parseCatalogTypeParam((await searchParams).type);
+  const params = await searchParams;
+  const initialType = parseCatalogTypeParam(params.type);
 
   const reports: CatalogReport[] = listReports().map((r) => ({
     id: r.id,
@@ -90,6 +94,26 @@ export default async function CatalogPage({ searchParams }: PageProps) {
   const recipientGroups = recipientGroupsDao.findAll().map((g) => ({ id: g.id, name: g.name }));
   const quarantinedCount = getQuarantinedPlugins().length;
 
+  // Built-in AI investigations: mixed into "Everything" once AI is on; the Investigations type explains how to turn it on.
+  const addedByTemplate: Record<string, { id: string; name: string }[]> = {};
+  for (const a of agentsDao.findAll()) {
+    if (!a.templateId) continue;
+    (addedByTemplate[a.templateId] ??= []).push({ id: a.id, name: a.name });
+  }
+  const agents = {
+    aiEnabled: aiConfigService.get().enabled,
+    templates: AGENT_TEMPLATES.map(({ id, name, description, icon, category, schedulePreset, tools }) => ({
+      id,
+      name,
+      description,
+      icon,
+      category,
+      schedulePreset,
+      tools: [...tools],
+    })),
+    addedByTemplate,
+  };
+
   return (
     <AppShell title="Catalog">
       <CatalogPermissionsBanner />
@@ -102,7 +126,9 @@ export default async function CatalogPage({ searchParams }: PageProps) {
         automationIntegration={automationIntegrationInfo()}
         recipientGroups={recipientGroups}
         initialType={initialType}
+        firstInvestigation={params.firstRun === "1"}
         quarantinedCount={quarantinedCount}
+        agents={agents}
       />
     </AppShell>
   );

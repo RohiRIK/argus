@@ -2,10 +2,11 @@ import { getRawDb } from "@/db/client";
 import { integrationsDao } from "@/db/dao/integrations";
 import { getEnv, hasMasterKey } from "@/config/env";
 import { vaultService } from "@/services/vault/vault";
-import { ensureSchedulerStarted } from "@/services/scheduler";
-import { activeRunCount } from "@/services/run-queue";
+import { ensureBackgroundStarted } from "@/services/worker";
+import { queueStatus } from "@/services/run-queue";
 import { ok, fail } from "@/lib/api";
-import { isAuthenticated } from "@/lib/auth/access";
+import { isAuthenticatedRequest } from "@/services/auth/api-tokens";
+import { announceSetupCode } from "@/services/auth/accounts";
 import pkg from "../../../../package.json";
 
 export const dynamic = "force-dynamic";
@@ -17,15 +18,18 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: Request) {
   try {
-    // Boot the cron scheduler on first health probe (Docker hits this on start).
-    ensureSchedulerStarted();
+    // Boot the cron scheduler and run worker on first health probe (Docker hits
+    // this on start). A web-only process (ARGUS_PROCESS_ROLE=web) starts neither.
+    ensureBackgroundStarted();
     const env = getEnv();
+    // Fresh install: put the first-time setup code in the container log at boot.
+    await announceSetupCode(env.ARGUS_MASTER_KEY).catch(() => undefined);
     const raw = getRawDb();
     const journalMode = (raw.query("PRAGMA journal_mode;").get() as { journal_mode: string })
       .journal_mode;
     const dbConnected = (raw.query("SELECT 1 AS ok;").get() as { ok: number }).ok === 1;
     const status = dbConnected ? "healthy" : "degraded";
-    if (!(await isAuthenticated(req))) {
+    if (!(await isAuthenticatedRequest(req))) {
       return ok({ status, timestamp: new Date().toISOString() });
     }
     const m365 = integrationsDao.findByProvider("microsoft365");
@@ -42,7 +46,7 @@ export async function GET(req: Request) {
       },
       integrationStatus: m365?.status ?? "disconnected",
       automationIntegrationStatus: m365Auto?.status ?? "disconnected",
-      queue: { active: activeRunCount() },
+      queue: queueStatus(),
       auth: { mode: env.ARGUS_AUTH_MODE },
       version: pkg.version,
       timestamp: new Date().toISOString(),

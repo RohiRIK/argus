@@ -1,3 +1,4 @@
+import { hasMasterKey } from "@/config/env";
 import { settingsDao } from "@/db/dao/settings";
 import { integrationsDao } from "@/db/dao/integrations";
 import { resolveOrganizationName } from "@/lib/org-name";
@@ -20,7 +21,7 @@ export async function GET() {
       ...settingsDao.get(),
       detectedOrganizationName: detectedOrganizationName || null,
       appVersion: pkg.version,
-      masterKeyPresent: Boolean(process.env.ARGUS_MASTER_KEY),
+      masterKeyPresent: hasMasterKey(),
     });
   } catch (err) {
     return fail(err);

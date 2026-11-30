@@ -27,8 +27,7 @@ land in your inbox only when they matter. It connects to the Graph API with
 baseline anomaly detection and conditional logic, renders HTML email reports, and delivers
 them from a single scoped shared mailbox.
 
-The whole stack — UI, scheduler, database, and worker — runs in **one Docker container**.
-The operational model is Jenkins-inspired: **Catalog → Jobs → Executions → Logs**.
+The whole stack — UI, scheduler, database, and worker — runs on **two Docker Compose services** from the same image and volume: `argus` (`ARGUS_PROCESS_ROLE=web`) serves HTTPS, the UI and the API, and `argus-worker` (`bun run worker`) runs the cron scheduler and every report, automation and AI investigation run. Set `ARGUS_PROCESS_ROLE=all` on `argus` and drop the worker service for one-container mode (the default for `bun run dev`). The operational model is Jenkins-inspired: **Catalog → Jobs → Executions → Logs**.
 
 > Named after Argus Panoptes, the hundred-eyed giant of Greek myth — the ever-watchful guardian.
 
@@ -39,7 +38,7 @@ The operational model is Jenkins-inspired: **Catalog → Jobs → Executions →
 Hand this to any AI coding agent (Claude Code, Cursor, etc.) and it will bring Argus up:
 
 ```text
-This repo is "Argus", a self-hosted Microsoft 365 reporting app (Bun + Next.js 16 + SQLite, single container).
+This repo is "Argus", a self-hosted Microsoft 365 reporting app (Bun + Next.js 16 + SQLite, Docker).
 Read README.md, then run `./install.sh` for local dev or `./install.sh docker` for containers.
 The ONLY required secret is ARGUS_MASTER_KEY — install.sh generates it into .env automatically.
 When it's up, open http://localhost:8100 and create the admin account (username + password) on the sign-in page. `GET /api/health` returns the status without signing in. The Docker image serves HTTPS with a certificate it generates itself; see [INSTALL.md](./INSTALL.md#https).
@@ -96,7 +95,7 @@ flowchart LR
   EXEC --> GRAPH["Graph Transport<br/>paginate · $select · retry"]
   GRAPH --> M365[("Microsoft Graph")]
   EXEC --> ENGINE["Report Engine<br/>baseline · conditions · template"]
-  EXEC --> MAIL["Email dispatch<br/>scoped mailbox"]
+  EXEC --> MAIL["Email dispatch<br/>sender mailbox"]
   EXEC --> HOOK["Webhooks<br/>on suppression"]
   EXEC --> DB
   VAULT["Encrypted Vault<br/>AES-256-GCM"] -. credentials .- GRAPH
@@ -169,6 +168,26 @@ sequenceDiagram
 - **Suppressed-execution webhooks** with status-aware retry and full report HTML payloads.
 - **Isolated dev/prod runtime** — `dev` (`:8101`, `argus-dev.db`) runs side-by-side with `main` (`:8100`, `argus.db`), backed by CI (`typecheck · lint · test · build`, Playwright E2E, Docker smoke) and multi-arch GHCR builds.
 
+### Web and worker containers
+
+`docker-compose.yml` runs two services from the same image and the same `argus-data` volume: `argus` (`ARGUS_PROCESS_ROLE=web`) serves HTTPS, the UI and the API and applies migrations at start; `argus-worker` (`bun run worker`) runs the cron scheduler, the daily maintenance, and every report, automation and AI investigation run. Runs are rows in the `run_queue` table: "Run now" and cron only add a row, and the worker claims it with a renewable lease (up to 3 attempts, 2 for AI investigations). To run everything in one process, set `ARGUS_PROCESS_ROLE: all` on `argus` and remove the `argus-worker` service — that is also the default for `bun run dev`. `GET /api/health` (signed in) shows queue depth and live workers.
+
+### Backups and restore
+
+Argus snapshots its whole SQLite database every day at 03:17 (Argus timezone) with `VACUUM INTO`, and before applying migrations on an upgrade. A snapshot missed while the host was off is taken shortly after the next start. Snapshots go to `backups/` next to the database (`/app/data/backups/` in Docker), mode 0600, and the newest 7 are kept (`ARGUS_BACKUP_KEEP`). `bun run db:backup` takes one now; `bun run db:backup --list` lists them.
+
+A snapshot only restores with the same `ARGUS_MASTER_KEY` — keep it somewhere other than the server. To restore: stop Argus, replace the database file with the snapshot, delete any `argus.db-wal` and `argus.db-shm` next to it, and start Argus with the same master key.
+
+For off-server copies, Settings → Backups can upload each snapshot to Amazon S3, S3-compatible storage (Cloudflare R2, Backblaze B2, Wasabi, MinIO) or Azure Blob Storage. Credentials live in the vault and are write-only: Argus never lists, reads or deletes remote objects. Copies are encrypted before upload with a key derived from `ARGUS_MASTER_KEY`.
+
+### Forgot password
+
+On the sign-in page, for password users an admin has allowed (**Users → Allow self-service password reset**, off by default): Argus emails an 8-digit code (once, 10 minutes, 5 tries), then asks for a new password. Needs a sender mailbox (**Settings → Integrations**). All sessions are signed out and a "password changed" email follows. Whoever controls that mailbox can reset the password; a restart cancels pending resets. If it isn't allowed, an admin sets a new password with `bun run auth:reset-password <username>` (or `docker exec argus bun run auth:reset-password <username>`).
+
+### API tokens and `/api/v1`
+
+Settings → API (admin) creates revocable tokens (`argus_pat_…`) with a role and an optional expiry. The token is shown once and only its hash is stored. Tokens work only on `/api/v1` — jobs, executions, runs, logs, incidents, catalog, templates, automations and investigations (25 operations) — never on `/api` and never on users, tokens, the vault or settings. `GET /api/v1/openapi.json` (or `bun run openapi`) returns the OpenAPI 3.1 spec built from the same Zod schemas the routes use. `ARGUS_ACCESS_KEY_MODE=off` turns off the derived machine key.
+
 ---
 
 ## Scripts
@@ -182,9 +201,9 @@ sequenceDiagram
 | `bun run start:dev` | Serve built app in isolated dev mode (`port 8101`) |
 | `bun run typecheck` | TypeScript check (`tsc --noEmit`) |
 | `bun run lint` | ESLint 9 check (`eslint src`) |
-| `bun test tests/` | Unit + integration tests (`47` files, `343` tests) |
+| `bun test tests/` | Unit + integration tests (`87` files, `821` tests) |
 | `bun run e2e` | Full Playwright suite (VR snapshots + functional specs) |
-| `bun run e2e:app` | Playwright functional specs (`26` tests, skips platform VR snapshots) |
+| `bun run e2e:app` | Playwright functional specs (skips platform VR snapshots) |
 | `bun run db:migrate` | Apply migrations |
 | `bun run db:seed` | Seed default templates + integrations |
 | `bun run db:generate` | Generate Drizzle migrations |
@@ -193,7 +212,7 @@ sequenceDiagram
 
 ## Security
 
-- **Reporting stays read-only** — the reporting app gets 15 read permissions plus `Mail.Send`; `Group.ReadWrite.All` is opt-in. Exchange Online RBAC for Applications can restrict sending to one mailbox (Advanced setup generates the script). Automations use a separate write-capable app that you connect explicitly.
+- **Reporting doesn't change your tenant** — the reporting app gets 15 read permissions plus `Mail.Send` to send its email; `Group.ReadWrite.All` is opt-in. Automations use a separate write-capable app (`microsoft365-automation`) that you connect explicitly, and AI investigations use a separate read-only app (`microsoft365-agents`). **Three dedicated Entra ID apps:** Reporting, Automation, AI Agents. Quick Setup grants `Mail.Send` for the reporting app; Advanced setup generates the Exchange Online RBAC-for-Applications script for a dedicated Shared Mailbox and a live verification send — Argus does not enforce one-mailbox sending.
 - All credentials **encrypted at rest** with AES-256-GCM.
 - `ARGUS_MASTER_KEY` is never logged or stored in the database. `install.sh` writes it to `.env`, so back up that file and restrict access to it.
 - If `ARGUS_MASTER_KEY` is lost, encrypted credentials are **irrecoverable**.
@@ -225,6 +244,10 @@ containers, multi-arch GHCR builds, and full unit/integration + Playwright CI ga
 
 ---
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, checks, and how to open a pull request against `dev`.
+
 ## License
 
 MIT. See [`LICENSE`](LICENSE).
@@ -232,3 +255,20 @@ MIT. See [`LICENSE`](LICENSE).
 ---
 
 <p align="center"><sub>Powered by caffeine and questionable life choices.</sub></p>
+
+
+## Set up AI Investigations
+
+Under **Settings → AI**, accept the data handling notice once and add a model connection.
+Argus verifies tool calling with synthetic input before saving a new connection or replacing
+its settings. Save multiple connections, choose one default, and optionally pick another
+connection when creating or editing an investigation. An explicit connection never falls
+back to another provider. If you need a different provider or endpoint, add a new connection
+and deliberately reassign any affected investigations. Older Argus versions cannot use
+multiple connections; after adopting them, a downgrade will not run investigations.
+
+The separate **Microsoft 365 AI Agents** app is configured under **Settings → Integrations**.
+It has read-only Graph access and does not use the Reporting or Automation app credentials.
+After the default model and the AI Agents app are verified, turn on Investigations and pick
+a built-in investigation for your first manual run. Investigations send selected tenant data
+to the chosen model endpoint; review its data handling before running one.

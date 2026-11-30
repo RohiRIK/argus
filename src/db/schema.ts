@@ -1,4 +1,4 @@
-import { sqliteTable, text, integer, real, index } from "drizzle-orm/sqlite-core";
+import { sqliteTable, text, integer, real, index, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { sql } from "drizzle-orm";
 
 /**
@@ -307,9 +307,52 @@ export const users = sqliteTable("users", {
   createdAt: text("created_at").notNull().default(nowIso),
   updatedAt: text("updated_at").notNull().default(nowIso),
   lastLoginAt: text("last_login_at"),
+  // admin: everything · operator: jobs + automations in Audit only · viewer: read-only.
+  role: text("role", { enum: ["admin", "operator", "viewer"] }).notNull().default("admin"),
+  // Set when an admin disables the account; disabled users are signed out on their next request.
+  disabledAt: text("disabled_at"),
+  // "local" signs in with a password; "entra" with Microsoft (must be invited first).
+  authSource: text("auth_source", { enum: ["local", "entra"] }).notNull().default("local"),
+  entraOid: text("entra_oid").unique(),
+  displayName: text("display_name"),
+  email: text("email"),
+  // When an Entra user was invited; they are "Invited" until their first Microsoft sign-in.
+  invitedAt: text("invited_at"),
+  // Set when the password is a one-time password from an admin; cleared when the user sets their own.
+  mustChangePassword: integer("must_change_password", { mode: "boolean" }).notNull().default(false),
+  // Sessions issued before this time are signed out (password change/reset, disable, "sign out everywhere").
+  sessionsRevokedAt: text("sessions_revoked_at"),
+  // Admin opt-in: this password user may reset a forgotten password with an emailed code.
+  selfResetEnabled: integer("self_reset_enabled", { mode: "boolean" }).notNull().default(false),
 });
 
 export type User = typeof users.$inferSelect;
+export type UserRole = User["role"];
+
+/**
+ * API tokens for outside callers (`Authorization: Bearer argus_pat_…`). Only a
+ * SHA-256 hash of the token is stored; the token itself is shown once, at creation.
+ * Each token has its own role, an optional expiry, and can be revoked at any time.
+ */
+export const apiTokens = sqliteTable("api_tokens", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  // First characters of the token (e.g. "argus_pat_Ab12Cd34"), safe to show for identification.
+  prefix: text("prefix").notNull(),
+  tokenHash: text("token_hash").notNull().unique(),
+  role: text("role", { enum: ["admin", "operator", "viewer"] }).notNull().default("viewer"),
+  createdBy: text("created_by"),
+  createdAt: text("created_at").notNull().default(nowIso),
+  // Null = never expires.
+  expiresAt: text("expires_at"),
+  lastUsedAt: text("last_used_at"),
+  revokedAt: text("revoked_at"),
+  revokedBy: text("revoked_by"),
+}, (t) => ({
+  created: index("idx_api_tokens_created").on(t.createdAt),
+}));
+
+export type ApiToken = typeof apiTokens.$inferSelect;
 
 export const audit = sqliteTable("audit", {
   id: text("id").primaryKey(),
@@ -426,11 +469,13 @@ export const automationActions = sqliteTable("automation_actions", {
   targetId: text("target_id").notNull(),
   targetLabel: text("target_label").notNull(),
   actionType: text("action_type").notNull(),
-  status: text("status", { enum: ["planned", "applied", "skipped", "failed", "rolled_back"] }).notNull(),
+  status: text("status", { enum: ["planned", "unconfirmed", "applied", "skipped", "failed", "rolled_back"] }).notNull(),
   reason: text("reason").notNull(),
   beforeState: text("before_state", { mode: "json" }).$type<Record<string, unknown>>().notNull().default({}),
   afterState: text("after_state", { mode: "json" }).$type<Record<string, unknown>>(),
   rollbackPayload: text("rollback_payload", { mode: "json" }).$type<AutomationRollbackSpec | null>(),
+  /** A tenant change Argus cannot undo (no rollbackPayload); shown as "Irreversible" in the plan and UI. */
+  irreversible: integer("irreversible", { mode: "boolean" }).notNull().default(false),
   errorMessage: text("error_message"),
   createdAt: text("created_at").notNull().default(nowIso),
 }, (t) => ({
@@ -448,6 +493,106 @@ export const automationLogs = sqliteTable("automation_logs", {
   timestamp: text("timestamp").notNull().default(nowIso),
 }, (t) => ({
   run: index("idx_automation_logs_run").on(t.runId, t.timestamp),
+}));
+
+/** Severity of one AI investigation finding. */
+export type AgentFindingSeverity = "info" | "low" | "medium" | "high" | "critical";
+
+export interface AgentFinding {
+  severity: AgentFindingSeverity;
+  title: string;
+  detail: string;
+  /** Concrete facts the agent saw (counts, names, timestamps). */
+  evidence: string[];
+  /** Users, apps, devices or groups the finding is about. */
+  affected: string[];
+  recommendation: string;
+}
+
+/** One tool call an agent made during a run (shown for transparency). */
+export interface AgentStep {
+  tool: string;
+  input: Record<string, unknown>;
+  /** Short preview of what the tool returned. */
+  output: string;
+  ok: boolean;
+  ms: number;
+}
+
+/**
+ * AI investigations (agents): an instruction + allowed tools + optional schedule.
+ * Tools are read-only (reports, Graph GETs); a suggested tenant change becomes an
+ * `agent_proposals` row an admin approves.
+ */
+export const agents = sqliteTable("agents", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  /** Built-in catalog template this agent was created from, if any. */
+  templateId: text("template_id"),
+  instructions: text("instructions").notNull(),
+  /** Null uses the default AI connection. Never fall back from an explicit override. */
+  modelConnectionId: text("model_connection_id"),
+  tools: text("tools", { mode: "json" }).$type<string[]>().notNull().default([]),
+  /** Report ids the run_report tool may use; empty = any report in the catalog. */
+  reportIds: text("report_ids", { mode: "json" }).$type<string[]>().notNull().default([]),
+  maxSteps: integer("max_steps").notNull().default(12),
+  scheduleType: text("schedule_type", { enum: ["manual", "preset", "cron"] }).notNull().default("manual"),
+  schedulePreset: text("schedule_preset"),
+  cronExpression: text("cron_expression"),
+  recipients: text("recipients", { mode: "json" }).$type<Recipients>().notNull().default([]),
+  recipientGroupIds: text("recipient_group_ids", { mode: "json" }).$type<string[]>().notNull().default([]),
+  notifyOn: text("notify_on", { enum: ["always", "findings_only", "never"] }).notNull().default("findings_only"),
+  status: text("status", { enum: ["active", "disabled"] }).notNull().default("active"),
+  createdBy: text("created_by"),
+  createdAt: text("created_at").notNull().default(nowIso),
+  updatedAt: text("updated_at").notNull().default(nowIso),
+});
+
+export const agentRuns = sqliteTable("agent_runs", {
+  id: text("id").primaryKey(),
+  agentId: text("agent_id")
+    .notNull()
+    .references(() => agents.id, { onDelete: "cascade" }),
+  trigger: text("trigger", { enum: ["manual", "schedule"] }).notNull().default("manual"),
+  triggeredBy: text("triggered_by"),
+  status: text("status", { enum: ["running", "success", "failed", "interrupted"] }).notNull(),
+  provider: text("provider"),
+  model: text("model"),
+  summary: text("summary"),
+  findings: text("findings", { mode: "json" }).$type<AgentFinding[]>().notNull().default([]),
+  steps: text("steps", { mode: "json" }).$type<AgentStep[]>().notNull().default([]),
+  inputTokens: integer("input_tokens").notNull().default(0),
+  outputTokens: integer("output_tokens").notNull().default(0),
+  errorMessage: text("error_message"),
+  emailSent: integer("email_sent", { mode: "boolean" }).notNull().default(false),
+  startedAt: text("started_at").notNull(),
+  endedAt: text("ended_at"),
+}, (t) => ({
+  agentStarted: index("idx_agent_runs_agent_started").on(t.agentId, t.startedAt),
+  started: index("idx_agent_runs_started").on(t.startedAt),
+}));
+
+/** A tenant change an agent suggested: an automation run in Enforce, waiting for an admin. */
+export const agentProposals = sqliteTable("agent_proposals", {
+  id: text("id").primaryKey(),
+  runId: text("run_id")
+    .notNull()
+    .references(() => agentRuns.id, { onDelete: "cascade" }),
+  agentId: text("agent_id")
+    .notNull()
+    .references(() => agents.id, { onDelete: "cascade" }),
+  automationType: text("automation_type").notNull(),
+  params: text("params", { mode: "json" }).$type<Record<string, unknown>>().notNull().default({}),
+  reason: text("reason").notNull(),
+  status: text("status", { enum: ["pending", "approved", "rejected"] }).notNull().default("pending"),
+  /** Automation policy created on approval (starts in Audit, like every policy). */
+  policyId: text("policy_id"),
+  decidedBy: text("decided_by"),
+  decidedAt: text("decided_at"),
+  createdAt: text("created_at").notNull().default(nowIso),
+}, (t) => ({
+  statusCreated: index("idx_agent_proposals_status").on(t.status, t.createdAt),
 }));
 
 // Inferred row types for use across services/DAOs.
@@ -481,3 +626,66 @@ export type AutomationAction = typeof automationActions.$inferSelect;
 export type NewAutomationAction = typeof automationActions.$inferInsert;
 export type AutomationLog = typeof automationLogs.$inferSelect;
 export type NewAutomationLog = typeof automationLogs.$inferInsert;
+export type Agent = typeof agents.$inferSelect;
+export type NewAgent = typeof agents.$inferInsert;
+export type AgentRun = typeof agentRuns.$inferSelect;
+export type AgentProposal = typeof agentProposals.$inferSelect;
+
+/**
+ * Durable run queue (review findings 2, 14, 16). The web process only inserts a
+ * row; a worker claims it with a lease, runs it and records the result id. A
+ * lease that is not renewed (worker stopped or crashed) is retried up to
+ * `maxAttempts`. The partial unique index keeps one queued/running row per
+ * target, which is the per-job lock across processes.
+ */
+export type RunQueueKind = "job" | "automation" | "agent";
+export type RunQueueStatus = "queued" | "running" | "done" | "failed";
+export const runQueue = sqliteTable("run_queue", {
+  id: text("id").primaryKey(),
+  kind: text("kind", { enum: ["job", "automation", "agent"] }).notNull(),
+  targetId: text("target_id").notNull(),
+  /** Run options the handler needs (trigger, deliver, mode override, actor). */
+  payload: text("payload", { mode: "json" }).$type<Record<string, unknown>>().notNull().default({}),
+  status: text("status", { enum: ["queued", "running", "done", "failed"] }).notNull().default("queued"),
+  /** Higher first. "Run now" (10) goes ahead of a scheduled backlog (0). */
+  priority: integer("priority").notNull().default(0),
+  /**
+   * Set for scheduled fires (`<kind>:<id>@<fire minute>`): the same cron boundary
+   * is queued once, even with two schedulers or a catch-up after a restart.
+   */
+  dedupeKey: text("dedupe_key"),
+  /** Incremented on each claim; also the fencing token for complete/fail/renew. */
+  attempts: integer("attempts").notNull().default(0),
+  maxAttempts: integer("max_attempts").notNull().default(3),
+  /** Not claimable before this instant (retry backoff). */
+  availableAt: text("available_at").notNull(),
+  leaseOwner: text("lease_owner"),
+  leaseExpiresAt: text("lease_expires_at"),
+  /** Execution / automation run / agent run id once the handler created it. */
+  resultId: text("result_id"),
+  lastError: text("last_error"),
+  /** ArgusError code of a final failure, so the web can answer with the same status. */
+  errorCode: text("error_code"),
+  createdAt: text("created_at").notNull().default(nowIso),
+  startedAt: text("started_at"),
+  finishedAt: text("finished_at"),
+}, (t) => ({
+  claim: index("idx_run_queue_claim").on(t.status, t.priority, t.availableAt),
+  dedupe: uniqueIndex("uq_run_queue_dedupe").on(t.dedupeKey),
+  activeTarget: uniqueIndex("uq_run_queue_active_target")
+    .on(t.kind, t.targetId)
+    .where(sql`status IN ('queued', 'running')`),
+  finished: index("idx_run_queue_finished").on(t.finishedAt),
+}));
+export type RunQueueItem = typeof runQueue.$inferSelect;
+
+/** Liveness of worker processes (health page, "is anyone picking up runs?"). */
+export const workerHeartbeats = sqliteTable("worker_heartbeats", {
+  id: text("id").primaryKey(),
+  role: text("role").notNull(),
+  pid: integer("pid").notNull(),
+  hostname: text("hostname").notNull().default(""),
+  startedAt: text("started_at").notNull(),
+  seenAt: text("seen_at").notNull(),
+});
+export type WorkerHeartbeat = typeof workerHeartbeats.$inferSelect;

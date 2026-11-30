@@ -6,6 +6,151 @@ All notable changes to Argus are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-11-30
+
+### Added
+- **Forgot password** — password users an admin has opted in (Users page → "Allow
+  self-service password reset", off by default) can reset from the sign-in page: an 8-digit
+  code by email (once, 10 minutes, 5 tries), then a new password. All sessions are signed
+  out and a "password changed" email follows. Needs a sender mailbox. New column
+  `users.self_reset_enabled` (migration `0029`).
+- **Account email** — editable on the Users page (with "Pick from Entra ID"), under My
+  account (current password required) and at first-run setup. Changes are audited and the
+  old address is told. The saved email is now the only address Argus mails; the migration
+  copies it from email-shaped usernames.
+- **AI investigations (experimental)** — scheduled or on-demand AI agents that look into
+  your tenant and report findings. Agents use read-only tools (the existing reports, Graph
+  `GET` requests through their own read-only Entra app, and automation suggestions), submit
+  structured findings with a tool trace, and email them with the same sender, recipient
+  groups and maintenance windows as reports. Six built-in investigations appear in the
+  Catalog under "AI investigations". Anything an agent suggests is only a proposal: an admin
+  approves it into an Audit-mode automation policy on `/agents/proposals`. New pages
+  `/agents`, new `agents`, `agent_runs` and `agent_proposals` tables (migration `0024`).
+- **AI model connections and providers** — Settings → AI keeps saved model connections
+  (one default, plus an optional per-investigation override with no fallback) and verifies
+  tool calling before saving. Providers: Anthropic, OpenAI, Gemini, Azure OpenAI,
+  OpenRouter, Ollama, NVIDIA NIM, Kilo Gateway, Groq, Mistral, xAI, DeepSeek, Together AI,
+  Fireworks AI, Cerebras and any OpenAI-compatible endpoint, with live model lists. API keys
+  live in the vault. Settings → AI shows whether the default model and the separate AI Agents
+  Entra app are ready.
+- **AI setup is locked until the experimental notice is accepted** — accept it once
+  (`POST /api/ai/notice`); until then saving a provider, listing models and testing are
+  refused by the server, not just hidden in the UI. The notice links to the
+  [disclaimer](https://argus.rohi-lab.org/disclaimer#ai).
+- **Daily database backups** — Argus snapshots its whole SQLite database every day at
+  03:17 (Argus timezone) with `VACUUM INTO`, and before applying migrations on an upgrade.
+  A snapshot missed while the host was off is taken shortly after the next start.
+  Snapshots go to `backups/` next to the database (`/app/data/backups/` in Docker), mode
+  0600; the newest 7 daily ones are kept (`ARGUS_BACKUP_KEEP`, `ARGUS_BACKUP_DIR`).
+  `bun run db:backup` takes one now, `--list` lists them. Restore steps in `INSTALL.md`.
+- **Off-server backup copies** — Settings → Backups can upload each snapshot to Amazon S3,
+  S3-compatible storage (Cloudflare R2, Backblaze B2, Wasabi, MinIO) or Azure Blob Storage.
+  Credentials (S3 access key, Azure SAS token) live in the vault and only need write
+  access; Argus never lists, reads or deletes remote objects. Copies are encrypted before
+  upload by default with a key derived from `ARGUS_MASTER_KEY`
+  (`bun run db:backup --decrypt` to restore). The page also lists local snapshots and has
+  **Back up now**. New admin-only API: `GET/POST /api/db-backups`,
+  `PUT/DELETE /api/db-backups/remote`, `POST /api/db-backups/remote/test`.
+- **History retention for every history table** — after the daily snapshot, report runs
+  (with logs and row snapshots), closed alert incidents, automation runs and AI
+  investigation runs older than Settings → Data retention are deleted; the audit log keeps at
+  least 365 days. Unfinished runs, the newest run of each job, automation runs that can
+  still be rolled back and investigations with a pending proposal are always kept.
+  Previously only baselines and row snapshots were pruned.
+- **Durable run queue and a separate worker** — report, automation and AI investigation
+  runs are now rows in a SQLite `run_queue` table, so a restart no longer loses queued
+  runs. A worker claims runs with a short renewable lease; a run whose worker died is queued
+  again (up to 3 attempts, 2 for investigations). An Enforce run interrupted after entering
+  the write phase is not replayed: the policy is disabled for review, and confirmed changes
+  and unconfirmed actions remain visible in run history. "Run now" jumps ahead of scheduled work,
+  one cron fire is queued once, and a fire missed during a deploy is caught up at worker
+  start. `ARGUS_PROCESS_ROLE` is `all` (default, one process as before), `web` or `worker`;
+  `bun run worker` starts the worker, and `docker-compose.yml` now runs `argus` plus
+  `argus-worker` on the same volume. Investigations have their own concurrency cap
+  (`ARGUS_MAX_CONCURRENT_AGENTS`, default 1) next to `ARGUS_MAX_CONCURRENT_RUNS` (4).
+  `/api/health` (signed in) shows queue depth and live workers. Migration `0027`.
+- **API tokens, `/api/v1` and an OpenAPI spec** — Settings → API (admin) creates
+  revocable tokens (`argus_pat_…`) with a role and an optional expiry; the token is shown
+  once and only its hash is stored. Tokens work only on the new `/api/v1` (jobs,
+  executions, runs, logs, incidents, catalog, templates, automations, investigations — 29
+  operations), never on `/api` and never on users, tokens, the vault or settings.
+  `GET /api/v1/openapi.json` (or `bun run openapi`) returns an OpenAPI 3.1 document built
+  from the same Zod schemas the routes use. Token creation, revocation and use are audited.
+  `ARGUS_ACCESS_KEY_MODE=off` turns off the derived machine key. Migration `0027`.
+- **A settings page per integration** — Settings → Integrations shows three cards (Reporting,
+  Automation, AI Agents) with their status; each opens its own page
+  (`/settings/integrations/reporting`, `/automation`, `/ai-agents`) with setup, health and
+  advanced settings. Old links and Entra consent return links still work.
+- **One AI provider list** — Settings → AI → Add connection has a single Provider list: named
+  providers first, then Self-hosted (Ollama, custom endpoint). New OpenAI-compatible
+  providers: Z.ai, Z.ai Coding Plan, OpenCode Zen, OpenCode Go, Nous Portal, Moonshot (Kimi),
+  MiniMax, Alibaba Cloud (Qwen) and Hugging Face. Models load on their own once a key is entered;
+  there is one model dropdown and no "Load models" button.
+- **Irreversible changes are labelled** — a planned automation change that Argus cannot roll
+  back (today: Intune device retire and expired app secret removal) is marked `irreversible`
+  and shown with a red Irreversible badge in the plan and run views. The automation contract
+  requires every automation to declare it. Migration `0030` adds
+  `automation_actions.irreversible`.
+
+### Changed
+- **Container hardening** — `ARGUS_MASTER_KEY_FILE` reads the master key from a Docker or
+  Compose secret so it stays out of `docker inspect`. The image is a slim two-stage build
+  (about 900 MB instead of 1.5 GB unpacked), Compose runs it read-only with all capabilities
+  dropped and memory and PID limits, and Bun is pinned (`.bun-version`, image digest).
+  Next.js, React and related packages use exact versions. Dependabot proposes bumps to
+  `dev`. The image defaults `ARGUS_OLLAMA_URL` to `host.docker.internal` so a host Ollama
+  works from the container. See "Container hardening" in `INSTALL.md`.
+- **Stale Entra device hygiene is report-only** — it still lists stale devices but never
+  deletes them, because an Entra device delete can be permanent. Intune retire is
+  unchanged, Entra device findings no longer count against the Enforce action limit, and new
+  setups ask for `Device.Read.All`. Old runs are kept, but their unverified restore
+  payloads are no longer replayed.
+- **A new automation app gets every catalog permission** — the one-click deploy of the
+  Automation app now requests the scopes of all 19 automations by default, so each automation
+  no longer needs a second Global Admin consent. An upgrade still adds only the scopes of active
+  policies, and "Only automations I've set up" remains available.
+- **Disabled-user reclaim is split per change** — `disabled-user-license-group-reclaim` (1.1.0)
+  plans one action for the user's direct licenses and one per group, each with its own rollback,
+  so a group removal can now be undone.
+- **`POST /agents/{id}/run` is documented as asynchronous** — it returns the run once the worker
+  has started it; poll `GET /agents/runs/{runId}` for the result.
+
+### Security
+- **Setup code for the first admin account** — creating the first account on a fresh
+  install now needs a code that Argus prints in its log (`docker logs argus`, or
+  `bun run auth:setup-code`). This replaces the 30-minute setup window: no restart is needed
+  if you open Argus later, and a stranger who reaches it first can't claim it.
+- **Sign-in slows down instead of locking out** — failures are counted per address and
+  username, per address, and per username, with growing delays. 5 wrong passwords no longer
+  lock the username for 15 minutes, so nobody can lock the admin out on purpose.
+- **Cross-site writes refused** — state-changing requests from another site's page (by
+  `Origin` / `Sec-Fetch-Site`) get 403.
+- **Webhooks can't reach internal addresses** — loopback, private, link-local and cloud
+  metadata addresses are refused when a webhook is saved and before each delivery, and
+  redirects are not followed. Allow an internal receiver with `ARGUS_ALLOWED_PRIVATE_HOSTS`.
+  AI base URLs, including saved model connections, can't point at link-local or metadata
+  addresses; LAN servers such as Ollama still work.
+- **Sign out sessions on password change** — changing your password ends your sessions on
+  every other browser and device (this one stays signed in). Admin password resets,
+  disabling a user and host-side `auth:reset-password` also end that user's sessions, and
+  re-enabling a user never revives them. New **Sign out other sessions** on My account
+  (`POST /api/auth/sessions/revoke`) and **Sign out everywhere** per user on Users
+  (`POST /api/users/:id/sessions/revoke`, admin). A removed user's old cookie no longer
+  works for a new account with the same username. Migration `0024` adds
+  `users.sessions_revoked_at`.
+
+### Fixed
+- **Automation notification emails were never sent** — the engine treated the maintenance
+  window check's result object as "muted", so every automation notification was skipped. They
+  now send outside maintenance windows.
+- **Never-synced devices were treated as ancient** — Graph reports a missing date as
+  `0001-01-01`, which made a device enrolled days earlier look 739,948 days stale and planned an
+  Intune retire. Dates before 1970 now count as unknown, and nothing acts on them (devices and
+  user sign-in inactivity alike).
+- **"Create the group for me" could make two groups** — clicking twice created duplicate Entra
+  groups because Graph's name filter lags. Argus now reuses the group it created.
+- **The sidebar showed v0.4.0 while loading** — it now shows no version until the server answers.
+
 ## [0.5.0] — 2026-11-27
 
 Automations, sign-in and HTTPS. Argus can now fix what its reports find: 19 automations

@@ -31,10 +31,12 @@ export interface AutomationParamField {
 export interface AutomationGraphTransport {
   get<T = unknown>(path: string): Promise<{ value: T[]; latencyMs: number; truncated?: boolean }>;
   getOne<T = unknown>(path: string): Promise<{ data: T; latencyMs: number }>;
-  post<T = unknown>(path: string, body?: unknown): Promise<{ data: T; latencyMs: number }>;
-  patch<T = unknown>(path: string, body: unknown): Promise<{ data: T; latencyMs: number }>;
-  delete(path: string): Promise<{ latencyMs: number }>;
+  post<T = unknown>(path: string, body?: unknown, beforeWrite?: () => void): Promise<{ data: T; latencyMs: number }>;
+  patch<T = unknown>(path: string, body: unknown, beforeWrite?: () => void): Promise<{ data: T; latencyMs: number }>;
+  delete(path: string, beforeWrite?: () => void): Promise<{ latencyMs: number }>;
 }
+
+export const LEGACY_ENTRA_DEVICE_DELETE_ACTION = "delete_stale_entra_device";
 
 export interface PlannedAutomationAction {
   targetType: string;
@@ -43,6 +45,14 @@ export interface PlannedAutomationAction {
   actionType: string;
   reason: string;
   beforeState: Record<string, unknown>;
+  /** Report this finding without applying a change, even in Enforce. */
+  reportOnly?: boolean;
+  /**
+   * The change cannot be undone by Argus (no rollbackPayload). Required on every planned
+   * tenant change without a rollbackPayload (automation contract); stored on the action row
+   * so the plan and the UI warn before Enforce.
+   */
+  irreversible?: boolean;
   /** Expected state after remediation (populated during plan for What-If preview, refined during apply). */
   plannedAfterState?: Record<string, unknown>;
   /** Optional declarative Graph mutation payload if `applyAction` wants metadata, or rollback spec. */

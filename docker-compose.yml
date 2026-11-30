@@ -4,8 +4,23 @@ services:
     build: .
     container_name: argus
     init: true
+    # Hardening: read-only root filesystem (only the data volume and two tmpfs
+    # mounts are writable), no Linux capabilities (the app listens on 8100, so it
+    # needs none), and limits so a runaway run can't take the host down.
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+      - /app/.next/cache:size=256m,uid=1000,gid=1000
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
+    mem_limit: ${ARGUS_MEM_LIMIT:-2g}
+    pids_limit: 512
+    # Lets Argus reach services on the Docker host, e.g. Ollama at
+    # http://host.docker.internal:11434/v1 (the default in Settings → AI).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       # HTTPS on all interfaces: the container makes its own certificate and every
       # page/API needs the operator access key. Set ARGUS_BIND=127.0.0.1 to keep
@@ -13,9 +28,15 @@ services:
       - "${ARGUS_BIND:-0.0.0.0}:${PORT:-8100}:8100"
     environment:
       # The only required secret. Generate with: openssl rand -hex 32
+      # To keep it out of `docker inspect`, use a Compose secret instead: delete this
+      # line and uncomment ARGUS_MASTER_KEY_FILE plus the two `secrets:` blocks below.
       ARGUS_MASTER_KEY: ${ARGUS_MASTER_KEY:?ARGUS_MASTER_KEY must be set (openssl rand -hex 32)}
+      # ARGUS_MASTER_KEY_FILE: /run/secrets/argus_master_key
       ARGUS_ENV: ${ARGUS_ENV:-production}
       ARGUS_DB_PATH: /app/data/argus.db
+      # UI and API only: reports, automations and AI investigations run in
+      # argus-worker below. Set "all" (and remove the worker) for one container.
+      ARGUS_PROCESS_ROLE: web
       PORT: "8100"
       ARGUS_AUTH_MODE: ${ARGUS_AUTH_MODE:-access-key}
       ARGUS_TLS: ${ARGUS_TLS:-on}
@@ -27,7 +48,65 @@ services:
       #   ARGUS_TLS_KEY_FILE: /certs/privkey.pem
     volumes:
       - argus-data:/app/data
+    # secrets:
+    #   - argus_master_key
+    restart: unless-stopped
+
+  # Scheduler + run queue worker: same image and volume, different command.
+  # Runs survive a restart of either container (they are rows in run_queue).
+  argus-worker:
+    image: ghcr.io/rohirik/argus:${ARGUS_IMAGE_TAG:-latest}
+    build: .
+    container_name: argus-worker
+    init: true
+    # Same hardening as the web container (the heartbeat file lives in /tmp).
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: ${ARGUS_WORKER_MEM_LIMIT:-2g}
+    pids_limit: 512
+    # AI investigations run here, so Ollama on the Docker host must be reachable too.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command: ["bun", "run", "worker"]
+    environment:
+      ARGUS_MASTER_KEY: ${ARGUS_MASTER_KEY:?ARGUS_MASTER_KEY must be set (openssl rand -hex 32)}
+      ARGUS_ENV: ${ARGUS_ENV:-production}
+      ARGUS_DB_PATH: /app/data/argus.db
+      # With a Compose secret: same change as above (ARGUS_MASTER_KEY_FILE + secrets:).
+      # ARGUS_MASTER_KEY_FILE: /run/secrets/argus_master_key
+      ARGUS_PROCESS_ROLE: worker
+      # Reports + automations at once, and AI investigations at once (separate limits).
+      ARGUS_MAX_CONCURRENT_RUNS: ${ARGUS_MAX_CONCURRENT_RUNS:-4}
+      ARGUS_MAX_CONCURRENT_AGENTS: ${ARGUS_MAX_CONCURRENT_AGENTS:-1}
+    volumes:
+      - argus-data:/app/data
+    depends_on:
+      # The web container applies migrations at start.
+      argus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bun", "run", "scripts/worker.ts", "--check"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    # SIGTERM lets runs in progress finish for up to 25 s; unfinished ones are retried.
+    # secrets:
+    #   - argus_master_key
+    stop_grace_period: 30s
     restart: unless-stopped
 
 volumes:
   argus-data:
+
+# Make the key file readable by the container's user (uid 1000) only:
+#   mkdir -p secrets && (umask 077; openssl rand -hex 32 > secrets/argus_master_key)
+#   sudo chown 1000:1000 secrets/argus_master_key
+# secrets:
+#   argus_master_key:
+#     file: ./secrets/argus_master_key

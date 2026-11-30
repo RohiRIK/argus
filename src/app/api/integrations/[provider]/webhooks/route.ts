@@ -2,6 +2,7 @@ import { integrationsDao } from "@/db/dao/integrations";
 import { webhooksDao } from "@/db/dao/webhooks";
 import { ok, fail } from "@/lib/api";
 import { parseBody, webhookInputSchema } from "@/lib/validation";
+import { assertOutboundUrl } from "@/lib/outbound-url";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ provide
   try {
     const { provider } = await params;
     const input = await parseBody(req, webhookInputSchema);
+    await assertOutboundUrl(input.url, "public");
     const integration = integrationsDao.upsert(provider, {});
     return ok(webhooksDao.create({ ...input, integrationId: integration.id }));
   } catch (err) {

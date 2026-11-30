@@ -1,0 +1,1 @@
+ALTER TABLE `agents` ADD `model_connection_id` text;

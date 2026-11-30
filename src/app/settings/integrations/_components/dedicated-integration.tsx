@@ -2,14 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { ConnectionPanel } from "./integration-layout";
+import { AiInvestigationSetup } from "./ai-investigation-setup";
+import { useToast } from "@/components/ui/toast";
 import {
-  IconAutomations,
   IconEye,
   IconEyeOff,
-  IconMicrosoft365,
 } from "@/components/icons";
 import {
-  Badge,
   Button,
   Card,
   CardContent,
@@ -19,7 +19,29 @@ import {
   Segmented,
 } from "@/components/ui/primitives";
 
-const PROVIDER = "microsoft365-automation";
+/** Automation and AI Agents share the controls for their dedicated Entra apps. */
+const VARIANTS = {
+  automation: {
+    provider: "microsoft365-automation",
+    prefix: "auto_",
+    tid: "automation",
+    name: "Automation",
+    appName: "Argus M365 Automation",
+    workspaceHref: "/automations",
+    workspaceLabel: "Open Automations Workspace →",
+  },
+  agents: {
+    provider: "microsoft365-agents",
+    prefix: "agent_",
+    tid: "agents",
+    name: "AI Agents",
+    appName: "Argus M365 AI Agents",
+    workspaceHref: "/settings/ai",
+    workspaceLabel: "Open AI settings →",
+  },
+} as const;
+
+export type DedicatedAppVariant = keyof typeof VARIANTS;
 const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type ConnStatus = "connected" | "disconnected" | "error";
@@ -73,12 +95,6 @@ interface AuditEntry {
   createdAt: string;
 }
 
-const STATUS_TONE: Record<ConnStatus, string> = {
-  connected: "bg-success/10 text-success border-success/20",
-  disconnected: "bg-warning/10 text-warning border-warning/20",
-  error: "bg-danger/10 text-danger border-danger/20",
-};
-
 const STEP_MARK: Record<DeployStep["status"], string> = {
   pending: "○",
   running: "◌",
@@ -93,10 +109,17 @@ const STEP_TONE: Record<DeployStep["status"], string> = {
   error: "text-danger",
 };
 
-export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean }) {
-  const [open, setOpen] = useState(true);
-  const [setupTab, setSetupTab] = useState<"quick" | "advanced">("quick");
-  const [scopeMode, setScopeMode] = useState<"all" | "active">("active");
+export function DedicatedIntegration({
+  variant, consent,
+}: { variant: DedicatedAppVariant; consent: { ok: boolean; text: string } | null }) {
+  const v = VARIANTS[variant];
+  const PROVIDER = v.provider;
+  const [keyMissing, setKeyMissing] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [failureReason, setFailureReason] = useState<string | null>(null);
+  const [replaceApp, setReplaceApp] = useState(false);
+  const [scopeMode, setScopeMode] = useState<"all" | "active">("all");
   const [advAuthMode, setAdvAuthMode] = useState<"certificate" | "secret">("certificate");
 
   const [status, setStatus] = useState<ConnStatus>("disconnected");
@@ -112,9 +135,9 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
   }>({});
 
   // Deploy session
+  const toast = useToast();
   const [deployBusy, setDeployBusy] = useState(false);
   const [deploySession, setDeploySession] = useState<AutomationDeploySession | null>(null);
-  const [deployErr, setDeployErr] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const pollRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -151,29 +174,42 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
       fetch(`/api/integrations/${PROVIDER}/cert`).then((r) => r.json()),
       fetch(`/api/integrations/${PROVIDER}/audit`).then((r) => r.json()),
     ]);
+    if (!vaultRes.success || !intRes.success) throw new Error("Could not load connection details");
     if (vaultRes.success) {
-      setConfigured(Boolean(vaultRes.data.automationConfigured));
-      const m = vaultRes.data.automationAuthMode ?? "none";
+      setKeyMissing(!vaultRes.data.masterKeyPresent);
+      const appState = vaultRes.data.apps?.[PROVIDER] as
+        | { configured?: boolean; authMode?: "certificate" | "secret" | "none" }
+        | undefined;
+      setConfigured(Boolean(appState?.configured));
+      const m = appState?.authMode ?? "none";
       setAuthMode(m);
       if (m === "secret") setAdvAuthMode("secret");
     }
     if (intRes.success) {
-      const rec = (intRes.data as Array<{ provider: string; status: ConnStatus; config?: typeof configInfo }>).find(
+      const rec = (intRes.data as Array<{ provider: string; status: ConnStatus; errorMessage?: string | null; config?: typeof configInfo }>).find(
         (i) => i.provider === PROVIDER,
       );
       if (rec) {
         setStatus(rec.status);
+        setFailureReason(rec.errorMessage ?? null);
         setConfigInfo(rec.config ?? {});
       }
     }
     if (certRes.success) setCertInfo(certRes.data);
     if (auditRes.success) setAuditLog(auditRes.data);
-  }, []);
+    setReady(true);
+  }, [PROVIDER]);
+
+  const refreshPage = useCallback(async () => {
+    setLoadError(false);
+    try { await refreshState(); }
+    catch { setLoadError(true); }
+  }, [refreshState]);
 
   useEffect(() => {
-    void refreshState();
+    void refreshPage();
     return () => clearTimeout(pollRef.current);
-  }, [refreshState]);
+  }, [refreshPage]);
 
   useEffect(() => {
     if (!deploySession) return;
@@ -198,22 +234,22 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
       }
     }, waitMs);
     return () => clearTimeout(pollRef.current);
-  }, [deploySession, refreshState]);
+  }, [PROVIDER, deploySession, refreshState]);
 
   async function startDeploy(mode: "create" | "upgrade") {
     setDeployBusy(true);
-    setDeployErr(null);
     try {
       const res = await fetch(`/api/integrations/${PROVIDER}/deploy/start`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mode, scopeMode }),
+        // The scope choice is shown for a new app only; an upgrade lets the server default to "active".
+        body: JSON.stringify(mode === "create" ? { mode, scopeMode } : { mode }),
       });
       const body = await res.json();
       if (body.success) setDeploySession(body.data);
-      else setDeployErr(body.error?.message ?? "Failed to start Automation deployment");
+      else toast.push(body.error?.message ?? `Failed to start ${v.name} deployment`, "danger");
     } catch (e) {
-      setDeployErr(e instanceof Error ? e.message : String(e));
+      toast.push(e instanceof Error ? e.message : String(e), "danger");
     } finally {
       setDeployBusy(false);
     }
@@ -238,8 +274,10 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
           missingCount: d.steps?.permissions?.missing?.length ?? 0,
           message: d.steps?.auth?.error ?? d.steps?.permissions?.error ?? d.steps?.permissions?.note,
         });
-        await refreshState();
+        await refreshPage();
       }
+    } catch {
+      setTestResult({ ok: false, message: "Could not complete the connection test. Try again." });
     } finally {
       setTesting(false);
     }
@@ -287,17 +325,17 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
         setCredMsg("Error: Tenant ID must be a valid UUID/GUID.");
         return;
       }
-      updates.auto_tenantId = tenantIdInput.trim();
+      updates[`${v.prefix}tenantId`] = tenantIdInput.trim();
     }
     if (clientIdInput.trim()) {
       if (!GUID_RE.test(clientIdInput.trim())) {
-        setCredMsg("Error: Automation Client ID must be a valid UUID/GUID.");
+        setCredMsg(`Error: ${v.name} Client ID must be a valid UUID/GUID.`);
         return;
       }
-      updates.auto_clientId = clientIdInput.trim();
+      updates[`${v.prefix}clientId`] = clientIdInput.trim();
     }
     if (advAuthMode === "secret" && secretInput.trim()) {
-      updates.auto_clientSecret = secretInput;
+      updates[`${v.prefix}clientSecret`] = secretInput;
     }
     if (Object.keys(updates).length === 0) {
       setCredMsg("Error: Enter at least one credential field to save.");
@@ -313,7 +351,7 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
       });
       const body = await res.json();
       if (body.success) {
-        setCredMsg("Saved to isolated Automation vault (AES-256-GCM encrypted).");
+        setCredMsg(`Saved to the isolated ${v.name} vault (AES-256-GCM encrypted).`);
         setTenantIdInput("");
         setClientIdInput("");
         setSecretInput("");
@@ -336,54 +374,32 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
     }
   }
 
-  const isConnected = status === "connected" && configured;
   const grantedCount = configInfo.grantedScopes?.length ?? 0;
 
   return (
-    <Card data-testid="automation-integration-card">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        data-testid="vendor-microsoft365-automation"
-        className="flex w-full items-center justify-between px-5 py-4 text-left transition-colors hover:bg-surface-2/30"
-      >
-        <div className="flex items-center gap-3">
-          <span className={`text-fg-muted transition-transform ${open ? "rotate-90" : ""}`}>›</span>
-          <div className="relative flex h-6 w-6 items-center justify-center">
-            <IconMicrosoft365 className="h-5 w-5 shrink-0" />
-            <span className="absolute -right-1 -bottom-1 flex h-3.5 w-3.5 items-center justify-center rounded-full border border-surface bg-primary text-primary-fg">
-              <IconAutomations className="h-2.5 w-2.5" />
-            </span>
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-semibold text-fg">Microsoft 365 Automation</span>
-              <Badge className="border-primary/30 bg-primary/10 text-primary">
-                Isolated Read-Write App
-              </Badge>
-              {configInfo.tenantDisplayName && (
-                <span className="text-xs text-fg-muted">
-                  {configInfo.tenantDisplayName}
-                  {configInfo.primaryDomain ? ` (${configInfo.primaryDomain})` : ""}
-                </span>
-              )}
-            </div>
-            <p className="mt-0.5 text-xs text-fg-muted">
-              Dedicated Entra ID Service Principal &amp; X.509 keypair for active tenant guardrails — keeps your Reporting app strictly read-only.
-            </p>
-          </div>
-        </div>
-        <span
-          className={`rounded-md border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${STATUS_TONE[status]}`}
-          data-testid="m365-automation-status"
-        >
-          {status}
-        </span>
-      </button>
-
-      {open && (
-        <CardContent className="divide-y divide-border/50 border-t border-border/50 p-0">
+    <>
+      <ConnectionPanel configured={configured} health={status} ready={ready} reason={failureReason}
+        testId={`m365-${v.tid}-status`}
+        actions={configured && <Button type="button" variant="outline" size="sm" disabled={testing}
+          onClick={() => void runConnectionTest()}>{testing ? "Testing…" : "Test Connection"}</Button>}>
+        {loadError && <p role="alert" className="text-xs text-danger">Could not load connection details.{" "}
+          <button type="button" className="underline" onClick={() => void refreshPage()}>Retry</button>
+        </p>}
+        {keyMissing && <p role="alert" className="text-xs text-danger">ARGUS_MASTER_KEY is not set. Credentials cannot be encrypted.</p>}
+        {consent && !testResult && <p role={consent.ok ? "status" : "alert"}
+          data-testid="dedicated-consent-result" className={consent.ok ? "text-xs text-fg-muted" : "break-words text-xs text-danger"}>
+          {consent.ok ? consent.text : `Admin consent was not granted: ${consent.text}`}
+        </p>}
+        {testResult && <p role="status" className={testResult.ok ? "text-xs text-success" : "text-xs text-warning"}>
+          {testResult.ok
+            ? testResult.message ?? `${v.name} connection verified · ${testResult.grantedCount ?? 0} scopes granted`
+            : testResult.message ?? `Missing ${testResult.missingCount ?? 0} scope(s)`}
+        </p>}
+      </ConnectionPanel>
+      <Card data-testid={`${v.tid}-integration-card`}>
+        <CardContent className="divide-y divide-border/50 p-0">
           {/* Delivery is shared with reports: no separate sender / recipients for automations. */}
+          {variant === "automation" && (
           <p className="px-5 py-3 text-xs text-fg-muted" data-testid="automation-shared-delivery">
             Automation emails use the same sender as reports (Settings &ldquo;From address&rdquo;, else the reporting
             integration mailbox) and the same recipient groups.{" "}
@@ -395,49 +411,25 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
               Recipient groups
             </Link>
           </p>
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-2/20 px-5 py-3">
-            <p className="text-xs text-fg-muted">
-              {setupTab === "quick"
-                ? "Provision a dedicated 'Argus M365 Automation' App Registration via Device Code."
-                : "Manually bind an Entra App Registration and X.509 certificate or secret."}
-            </p>
-            <Segmented<"quick" | "advanced">
-              testIdPrefix="auto-"
-              value={setupTab}
-              onChange={setSetupTab}
-              options={[
-                { value: "quick", label: "Quick Setup" },
-                { value: "advanced", label: "Advanced" },
-              ]}
-            />
-          </div>
-
-          {setupTab === "quick" ? (
+          )}
             <div className="space-y-4 p-5">
-              {isConnected && !deploySession ? (
+              <h3 className="text-sm font-semibold text-fg">{configured ? "Manage connection" : "Set up connection"}</h3>
+              {configured && !deploySession ? (
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <p className="text-sm font-semibold text-fg">
-                        {configInfo.appDisplayName ?? "Argus M365 Automation"} Connected
+                        {configInfo.appDisplayName ?? v.appName}
                       </p>
                       <p className="mt-0.5 text-xs text-fg-muted">
                         {authMode === "certificate"
                           ? `X.509 Certificate${certInfo?.expiresAt ? ` · exp ${certInfo.expiresAt.slice(0, 10)}` : ""}`
                           : "Client Secret"}
+                        {configInfo.tenantDisplayName ? ` · ${configInfo.tenantDisplayName}` : ""}
                         {grantedCount > 0 ? ` · ${grantedCount} Graph scopes granted` : ""}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={testing}
-                        onClick={() => void runConnectionTest()}
-                      >
-                        {testing ? "Testing…" : "Test Connection"}
-                      </Button>
                       {(configInfo.missingScopes?.length ?? 0) > 0 && (
                         <Button
                           type="button"
@@ -449,26 +441,24 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
                           {granting ? "Granting…" : `Grant Missing (${configInfo.missingScopes?.length})`}
                         </Button>
                       )}
-                      <Button
-                        type="button"
-                        variant="primary"
-                        size="sm"
-                        disabled={deployBusy || keyMissing}
-                        onClick={() => void startDeploy("create")}
-                      >
-                        Re-deploy Automation App
-                      </Button>
+
                     </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <LinkButton href="/automations" variant="secondary" size="sm">
-                      Open Automations Workspace →
+                    <LinkButton href={v.workspaceHref} variant="secondary" size="sm">
+                      {v.workspaceLabel}
                     </LinkButton>
                   </div>
                 </div>
-              ) : !deploySession ? (
+              ) : ready && !deploySession ? (
                 <div className="space-y-4">
+                  {variant === "agents" ? (
+                    <p className="rounded-lg border border-border/60 bg-surface-2/30 p-3.5 text-xs text-fg-muted" data-testid="agents-scope-note">
+                      The app gets the read-only Graph scopes the report catalog uses (for example User.Read.All,
+                      AuditLog.Read.All). It never gets a write scope.
+                    </p>
+                  ) : (
                   <fieldset
                     className="space-y-2 rounded-lg border border-border/60 bg-surface-2/30 p-3.5"
                     data-testid="automation-scope-mode"
@@ -477,14 +467,14 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
                     {(
                       [
                         {
-                          value: "active",
-                          label: "Only automations I've set up (recommended)",
-                          hint: "Least privilege: grants just the write scopes of your active automation policies. Re-deploy or Grant Missing after adding more.",
+                          value: "all",
+                          label: "Every automation in the catalog (recommended)",
+                          hint: "One admin sign-in covers every built-in automation. Each still starts in Audit and needs your confirmation before Enforce.",
                         },
                         {
-                          value: "all",
-                          label: "Every automation in the catalog",
-                          hint: "Grants the write scopes of all built-in automations up front, even ones you never use.",
+                          value: "active",
+                          label: "Only automations I've set up",
+                          hint: "Least privilege: grants just the write scopes of your active automation policies. On a new tenant that is almost nothing, so each automation you add later needs Grant Missing.",
                         },
                       ] as const
                     ).map((opt) => (
@@ -505,6 +495,7 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
                       </label>
                     ))}
                   </fieldset>
+                  )}
 
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
@@ -512,29 +503,14 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
                       variant="primary"
                       disabled={deployBusy || keyMissing}
                       onClick={() => void startDeploy("create")}
-                      data-testid="deploy-automation-azure-btn"
+                      data-testid={`deploy-${v.tid}-azure-btn`}
                     >
-                      {deployBusy ? "Starting…" : "Deploy Automation App to Entra ID"}
+                      {deployBusy ? "Starting…" : `Deploy ${v.name} App to Entra ID`}
                     </Button>
-                    {configured && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={testing}
-                        onClick={() => void runConnectionTest()}
-                      >
-                        {testing ? "Testing…" : "Test Existing Credentials"}
-                      </Button>
-                    )}
+
                   </div>
                 </div>
               ) : null}
-
-              {deployErr && (
-                <div className="rounded-lg border border-danger/30 bg-danger/5 p-3 text-xs text-danger">
-                  ✕ {deployErr}
-                </div>
-              )}
 
               {deploySession && (
                 <div className="space-y-3 rounded-lg border border-border/70 bg-surface-2/20 p-4">
@@ -595,10 +571,10 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
                       </Button>
                       {deploySession.phase === "succeeded" && (
                         <Link
-                          href="/automations"
+                          href={v.workspaceHref}
                           className="text-xs font-medium text-primary hover:underline"
                         >
-                          Configure Automations →
+                          {variant === "agents" ? "Open AI settings →" : "Configure Automations →"}
                         </Link>
                       )}
                     </div>
@@ -606,27 +582,40 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
                 </div>
               )}
 
-              {testResult && (
-                <div
-                  className={`rounded-lg border p-3 text-xs ${
-                    testResult.ok ? "border-success/25 bg-success/5" : "border-warning/30 bg-warning/5"
-                  }`}
-                >
-                  <p className={testResult.ok ? "font-medium text-success" : "font-medium text-warning"}>
-                    {testResult.ok
-                      ? `✓ Automation Entra Auth Verified (${testResult.latencyMs ?? 0} ms) · ${testResult.grantedCount ?? 0} scopes granted`
-                      : `! ${testResult.message ?? `Missing ${testResult.missingCount ?? 0} scope(s)`}`}
-                  </p>
-                </div>
-              )}
             </div>
-          ) : (
+        </CardContent>
+      </Card>
+      {variant === "agents" && <AiInvestigationSetup refreshKey={`${ready}:${configured}:${status}`} />}
+      {configured && <Card><details>
+        <summary className="cursor-pointer px-5 py-4 text-sm font-semibold text-fg">Permissions</summary>
+        <div className="space-y-2 border-t border-border/50 px-5 py-4 text-xs text-fg-muted">
+          <p>{variant === "agents"
+            ? "The AI Agents app only requests Microsoft Graph read permissions."
+            : "This app uses separate Microsoft Graph permissions for your configured automations."}</p>
+          <p>{grantedCount ? `${grantedCount} Graph scopes last verified.` : "Run a connection test to verify the granted scopes."}</p>
+          {!!configInfo.missingScopes?.length && <p className="break-words text-warning">Missing: {configInfo.missingScopes.join(", ")}</p>}
+        </div>
+      </details></Card>}
+      <Card>
+        <details>
+          <summary data-testid={`${variant === "automation" ? "auto" : "agents"}-seg-advanced`} className="cursor-pointer px-5 py-4 text-sm font-semibold text-fg">Advanced settings</summary>
+          {configured && <div className="space-y-2 border-t border-border/50 px-5 py-3">
+            {!replaceApp ? <Button variant="outline" size="sm" onClick={() => setReplaceApp(true)}>Replace app…</Button> : <>
+              <p className="text-xs text-warning">This creates a new Entra app and replaces the connection when setup finishes.</p>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" disabled={deployBusy || keyMissing || Boolean(deploySession && ["awaiting_login", "running"].includes(deploySession.phase))}
+                  onClick={() => { void startDeploy("create"); setReplaceApp(false); window.scrollTo(0, 0); }}>Start replacement</Button>
+                <Button variant="ghost" size="sm" onClick={() => setReplaceApp(false)}>Cancel</Button>
+              </div>
+            </>}
+          </div>}
+          <CardContent className="border-t border-border/50 p-0">
             <div className="space-y-5 p-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-semibold text-fg">1. Isolated App Credentials</p>
                   <p className="text-xs text-fg-muted">
-                    Stored under encrypted `auto_*` vault keys. Tenant ID defaults to your primary M365 Tenant ID if left blank.
+                    Stored under encrypted `{v.prefix}*` vault keys. Tenant ID defaults to your primary M365 Tenant ID if left blank.
                   </p>
                 </div>
                 <Segmented<"certificate" | "secret">
@@ -644,11 +633,11 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
                 <div className="space-y-3 rounded-lg border border-border/60 bg-surface-2/20 p-3.5 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="font-semibold text-fg">Dedicated Automation X.509 Certificate</p>
+                      <p className="font-semibold text-fg">Dedicated {v.name} X.509 Certificate</p>
                       <p className="text-fg-muted">
                         {certInfo?.present
                           ? `Thumbprint ${certInfo.thumbprint?.slice(0, 16)}… · expires ${certInfo.expiresAt?.slice(0, 10)}`
-                          : "No Automation certificate generated yet."}
+                          : `No ${v.name} certificate generated yet.`}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -711,7 +700,7 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
                   />
                 </div>
                 <div>
-                  <Label>Automation App Client ID</Label>
+                  <Label>{v.name} App Client ID</Label>
                   <Input
                     value={clientIdInput}
                     onChange={(e) => setClientIdInput(e.target.value)}
@@ -720,7 +709,7 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
                 </div>
                 {advAuthMode === "secret" && (
                   <div className="sm:col-span-2">
-                    <Label>Automation Client Secret</Label>
+                    <Label>{v.name} Client Secret</Label>
                     <div className="relative">
                       <Input
                         type={showSecret ? "text" : "password"}
@@ -748,7 +737,7 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
                   disabled={savingCreds || keyMissing}
                   onClick={() => void saveManualCreds()}
                 >
-                  {savingCreds ? "Saving…" : "Save Automation Credentials"}
+                  {savingCreds ? "Saving…" : `Save ${v.name} Credentials`}
                 </Button>
                 <Button
                   type="button"
@@ -757,15 +746,6 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
                   onClick={() => void openConsentUrl()}
                 >
                   Open Entra Admin Consent ↗
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={testing}
-                  onClick={() => void runConnectionTest()}
-                >
-                  {testing ? "Testing…" : "Test Connection"}
                 </Button>
               </div>
               {credMsg && (
@@ -776,7 +756,7 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
 
               {auditLog.length > 0 && (
                 <div className="space-y-2 border-t border-border/50 pt-4">
-                  <p className="text-xs font-semibold text-fg">Recent Automation Security Audit Trail</p>
+                  <p className="text-xs font-semibold text-fg">Recent {v.name} Security Audit Trail</p>
                   <div className="divide-y divide-border/50 rounded-lg border border-border/50 text-xs">
                     {auditLog.slice(0, 5).map((entry) => (
                       <div key={entry.id} className="flex items-center justify-between px-3 py-2">
@@ -790,9 +770,9 @@ export function AutomationIntegrationCard({ keyMissing }: { keyMissing: boolean 
                 </div>
               )}
             </div>
-          )}
-        </CardContent>
-      )}
-    </Card>
+          </CardContent>
+        </details>
+      </Card>
+    </>
   );
 }

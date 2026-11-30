@@ -91,7 +91,7 @@ export function OnboardingChecklist({ state }: { state: OnboardingState }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {(!state.vaultConfigured || state.integrationStatus !== "connected") && (
-            <LinkButton href="/settings/integrations" variant="primary" size="sm">
+            <LinkButton href="/settings/integrations/reporting" variant="primary" size="sm">
               Connect Microsoft 365 →
             </LinkButton>
           )}
