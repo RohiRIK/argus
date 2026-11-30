@@ -6,6 +6,8 @@ All notable changes to Argus are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-11-30
+
 ### Added
 - **Forgot password** — password users an admin has opted in (Users page → "Allow
   self-service password reset", off by default) can reset from the sign-in page: an 8-digit
