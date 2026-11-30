@@ -22,6 +22,9 @@ All notable changes to Argus are documented here. Format follows
   code by email (once, 10 minutes, 5 tries), then a new password. All sessions are signed
   out and a "password changed" email follows. Needs a sender mailbox. New column
   `users.self_reset_enabled` (migration `0029`).
+- **Recovery email** — an optional second address per password account, shown and editable
+  on the Users page and under My account. Reset codes go to it when set; the "password
+  changed" notice goes to both. New column `users.recovery_email` (migration `0031`).
 - **Account email** — editable on the Users page (with "Pick from Entra ID"), under My
   account (current password required) and at first-run setup. Changes are audited and the
   old address is told. The saved email is now the only address Argus mails; the migration

@@ -126,6 +126,61 @@ describe("email address", () => {
   });
 });
 
+describe("recovery email", () => {
+  test("the code goes to the recovery email when one is set", async () => {
+    const u = await person();
+    usersDao.update(u.id, { recoveryEmail: "home@example.net" });
+    await ask("dana");
+    expect(sent.map((m) => m.to)).toEqual([["home@example.net"]]);
+  });
+
+  test("a recovery email alone is enough to reset", async () => {
+    const u = await person("solo", { email: null });
+    usersDao.update(u.id, { recoveryEmail: "home@example.net" });
+    expect(await ask("solo")).toMatch(/^\d{8}$/u);
+  });
+
+  test("the password-changed notice goes to both addresses", async () => {
+    const u = await person();
+    usersDao.update(u.id, { recoveryEmail: "home@example.net" });
+    const ticket = check("dana", await ask("dana"));
+    sent = [];
+    await reset.completeReset(ticket, NEW_PW, { now: T0, transport }).then((r) => r.delivery);
+    expect(sent.flatMap((m) => m.to).sort()).toEqual(["dana@example.com", "home@example.net"]);
+  });
+
+  test("changing it alerts the previous recovery address, leaves the main email and is audited", async () => {
+    const u = await person();
+    await users.setUserEmail(u.id, "one@example.net", "admin", { transport }, "recoveryEmail");
+    // First time set: the main address hears about it, so it can't be added quietly.
+    expect(sent.map((m) => m.to)).toEqual([["dana@example.com"]]);
+    sent = [];
+    await users.setUserEmail(u.id, "two@example.net", "admin", { transport }, "recoveryEmail");
+    expect(sent.map((m) => m.to)).toEqual([["one@example.net"]]);
+    const after = usersDao.findById(u.id)!;
+    expect([after.email, after.recoveryEmail]).toEqual(["dana@example.com", "two@example.net"]);
+    expect(auditDao.list().some((a) => a.action === "user.recovery_email_change")).toBe(true);
+  });
+
+  test("own recovery email needs the current password; Microsoft accounts have none", async () => {
+    await person();
+    const call = (currentPassword: string) =>
+      emailRoute.POST(
+        new Request("http://localhost/api/auth/email", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-argus-user": "dana" },
+          body: JSON.stringify({ currentPassword, recoveryEmail: "home@example.net" }),
+        }),
+      );
+    expect((await call("wrong password!")).status).toBe(401);
+    expect((await call(PW)).status).toBe(200);
+    const after = usersDao.findByUsername("dana")!;
+    expect([after.email, after.recoveryEmail]).toEqual(["dana@example.com", "home@example.net"]);
+    const ms = usersDao.create("ms@example.com", "", { authSource: "entra" });
+    await expect(users.setUserEmail(ms.id, "a@b.co", "admin", { transport }, "recoveryEmail")).rejects.toThrow(/Microsoft/u);
+  });
+});
+
 describe("reset flow", () => {
   test("code, then ticket, then new password; sessions end and a notice is sent", async () => {
     const u = await person();
@@ -229,6 +284,7 @@ describe("reset flow", () => {
     const changes: ((id: string) => unknown)[] = [
       (id) => usersDao.update(id, { selfResetEnabled: false }),
       (id) => usersDao.update(id, { email: "x@example.com" }),
+      (id) => usersDao.update(id, { recoveryEmail: "y@example.com" }),
       (id) => usersDao.update(id, { disabledAt: new Date().toISOString() }),
       (id) => usersDao.setPassword(id, "other-hash"),
       (id) => usersDao.delete(id),

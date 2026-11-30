@@ -15,17 +15,19 @@ const patchSchema = z
     selfResetEnabled: z.boolean().optional(),
     // Empty string clears the address.
     email: z.string().max(254).optional(),
+    recoveryEmail: z.string().max(254).optional(),
   })
   .refine((p) => Object.values(p).some((v) => v !== undefined), { message: "Nothing to change" });
 
-/** PATCH /api/users/:id — role, disable/enable, self-service reset, email. Admin only. */
+/** PATCH /api/users/:id — role, disable/enable, self-service reset, emails. Admin only. */
 export async function PATCH(req: Request, { params }: Ctx) {
   try {
     const { id } = await params;
-    const { email, ...patch } = await parseBody(req, patchSchema);
+    const { email, recoveryEmail, ...patch } = await parseBody(req, patchSchema);
     const actor = actorFrom(req);
     // Not atomic across fields; the Users page sends one change per request.
-    const changed = email === undefined ? undefined : await setUserEmail(id, email, actor);
+    let changed = email === undefined ? undefined : await setUserEmail(id, email, actor);
+    if (recoveryEmail !== undefined) changed = await setUserEmail(id, recoveryEmail, actor, {}, "recoveryEmail");
     return ok(Object.keys(patch).length ? updateUser(id, patch, actor) : changed);
   } catch (err) {
     return fail(err);
