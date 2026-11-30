@@ -232,33 +232,42 @@ export async function resetUserPassword(
   return sendAccountEmail(to, mail, deps);
 }
 
+export type EmailField = "email" | "recoveryEmail";
+
 /**
- * Change (or clear) a password account's email, the address reset codes go to. The old
- * address is told, so a hijacked session can't move recovery elsewhere unnoticed.
+ * Change (or clear) a password account's email or recovery email, where reset codes go.
+ * The previous address is told (the main one when there was none), so a hijacked session
+ * can't move recovery elsewhere unnoticed.
  */
 export async function setUserEmail(
   id: string,
   raw: string,
   actor: string,
   deps: AccountMailDeps = {},
+  field: EmailField = "email",
 ): Promise<UserSummary> {
   const user = mustFind(id);
   if (user.authSource === "entra") throw new ValidationError("This user's email comes from Microsoft.");
-  const email = raw.trim().toLowerCase() || null;
-  if (email && !isEmailAddress(email)) {
-    throw new ValidationError("Invalid email", { email: "Enter a valid email address" });
+  const value = raw.trim().toLowerCase() || null;
+  if (value && !isEmailAddress(value)) {
+    throw new ValidationError("Invalid email", { [field]: "Enter a valid email address" });
   }
-  if (email === user.email) return summary(user);
-  const next = usersDao.update(id, { email })!;
-  record("user.email_change", actor, user.username, { from: user.email, to: email });
-  if (user.email) {
+  if (value === user[field]) return summary(user);
+  const next = usersDao.update(id, { [field]: value })!;
+  const what = field === "email" ? "email address" : "recovery email address";
+  record(field === "email" ? "user.email_change" : "user.recovery_email_change", actor, user.username, {
+    from: user[field],
+    to: value,
+  });
+  const alert = user[field] ?? (field === "recoveryEmail" ? user.email : null);
+  if (alert) {
     await sendAccountEmail(
-      user.email,
+      alert,
       {
-        subject: "Your Argus email address was changed",
+        subject: `Your Argus ${what} was changed`,
         html: layout(
           `<p>Hi,</p>
-<p>${escapeHtml(actor)} changed the email address of the Argus account <strong>${escapeHtml(user.username)}</strong> to ${email ? escapeHtml(email) : "none"}.</p>
+<p>${escapeHtml(actor)} changed the ${what} of the Argus account <strong>${escapeHtml(user.username)}</strong> to ${value ? escapeHtml(value) : "none"}.</p>
 <p style="color:#57606a;font-size:13px">If you didn't expect this, contact your Argus administrator now.</p>`,
         ),
       },

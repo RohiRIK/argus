@@ -29,7 +29,7 @@ test.describe("Users & roles", () => {
     // The one-time password is emailed, never shown on the page.
     await expect(page.getByTestId("users-notice")).toContainText("emailed them a one-time password");
     await expect(page.getByTestId("users-notice")).not.toContainText(/[A-Za-z0-9]{14}/);
-    await expect(page.getByTestId("user-role-e2e-viewer@example.com")).toHaveValue("viewer");
+    await expect(page.getByTestId("user-row-e2e-viewer@example.com")).toContainText("Viewer");
     const otp = otpFrom(lastMailTo("e2e-viewer@example.com").html);
     expect(otp).toHaveLength(14);
 
@@ -62,6 +62,8 @@ test.describe("Users & roles", () => {
     await expect(viewer.getByTestId("users-not-admin")).toBeVisible();
 
     // Admin disables the viewer → their next request is signed out.
+    await page.getByTestId("user-open-e2e-viewer@example.com").click();
+    await expect(page.getByTestId("user-role-e2e-viewer@example.com")).toHaveValue("viewer");
     await page.getByTestId("user-toggle-e2e-viewer@example.com").click();
     await expect(page.getByTestId("users-notice")).toContainText("disabled");
     expect((await viewer.request.get("/api/jobs")).status()).toBe(401);
@@ -76,11 +78,23 @@ test.describe("Users & roles", () => {
     const email = "e2e-reset@example.com";
     expect((await page.request.post("/api/users", { data: { source: "local", email, role: "viewer" } })).ok()).toBe(true);
     await page.goto("/users");
+    await page.getByTestId(`user-open-${email}`).click();
+    await expect(page.getByTestId("user-panel")).toBeVisible();
     const toggle = page.getByTestId(`user-self-reset-${email}`);
     await expect(toggle).not.toBeChecked();
     await toggle.click();
     await expect(page.getByTestId("users-notice")).toContainText("turned on");
     await expect(toggle).toBeChecked();
+
+    // A recovery email is shown on the page and receives the code instead of the main one.
+    const recovery = "e2e-recovery@example.net";
+    await page.getByLabel("Recovery email").fill(recovery);
+    await page.getByTestId("user-email-save").click();
+    await expect(page.getByTestId("users-notice")).toContainText("saved");
+    // Esc closes the panel; the table shows the new address in its Email column.
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("user-panel")).toHaveCount(0);
+    await expect(page.getByTestId(`user-recovery-${email}`)).toContainText(recovery);
 
     const ctx = await browser.newContext({ baseURL, extraHTTPHeaders: {} });
     const user = await ctx.newPage();
@@ -91,7 +105,7 @@ test.describe("Users & roles", () => {
     // No password fields until the code is accepted.
     await expect(user.getByLabel("Code from the email")).toBeVisible();
     await expect(user.getByLabel("New password", { exact: true })).toHaveCount(0);
-    const codeFrom = () => /<strong>(\d{8})<\/strong>/.exec(lastMailTo(email).html)?.[1] ?? "";
+    const codeFrom = () => /<strong>(\d{8})<\/strong>/.exec(lastMailTo(recovery).html)?.[1] ?? "";
     await expect.poll(codeFrom).toMatch(/^\d{8}$/);
     const code = codeFrom();
     await user.getByLabel("Code from the email").fill(code === "00000000" ? "00000001" : "00000000");

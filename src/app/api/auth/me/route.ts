@@ -14,6 +14,7 @@ export async function GET(req: Request) {
       role: req.headers.get(ROLE_HEADER) ?? "admin",
       displayName: user?.displayName ?? null,
       email: user?.email ?? null,
+      recoveryEmail: user?.recoveryEmail ?? null,
       authSource: user?.authSource ?? "local",
       mustChangePassword: user?.mustChangePassword ?? false,
     });
