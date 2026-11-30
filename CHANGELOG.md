@@ -6,6 +6,14 @@ All notable changes to Argus are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.6.1] — 2026-11-30
+
+### Security
+- **Next.js 16.4.6 & React 19.3.1** — upgraded `next` (`16.2.9` → `16.4.6`), `react` / `react-dom`
+  (`19.2.7` → `19.3.1`), and `eslint-config-next` (`16.2.9` → `16.4.6`) to address 7 moderate
+  Next.js `16.4.5` security advisories (including self-hosted forwarded-response framing, cache
+  disclosure, SVG rejection bypass, and Edge cookie header exposure).
+
 ## [0.6.0] — 2026-11-30
 
 ### Added
