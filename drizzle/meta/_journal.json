@@ -218,6 +218,13 @@
       "when": 1795982519283,
       "tag": "0030_milky_zarda",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1796029744685,
+      "tag": "0031_known_corsair",
+      "breakpoints": true
     }
   ]
 }

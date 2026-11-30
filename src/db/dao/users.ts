@@ -43,6 +43,7 @@ const summaryColumns = {
   mustChangePassword: users.mustChangePassword,
   sessionsRevokedAt: users.sessionsRevokedAt,
   selfResetEnabled: users.selfResetEnabled,
+  recoveryEmail: users.recoveryEmail,
 };
 
 export const usersDao = {
@@ -107,7 +108,7 @@ export const usersDao = {
 
   update(
     id: string,
-    patch: Partial<Pick<User, "role" | "disabledAt" | "displayName" | "email" | "username" | "invitedAt" | "mustChangePassword" | "selfResetEnabled">>,
+    patch: Partial<Pick<User, "role" | "disabledAt" | "displayName" | "email" | "username" | "invitedAt" | "mustChangePassword" | "selfResetEnabled" | "recoveryEmail">>,
   ): User | undefined {
     return getDb()
       .update(users)

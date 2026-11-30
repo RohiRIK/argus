@@ -1,6 +1,6 @@
 # Argus Documentation
 
-> **Version:** 0.6.0
+> **Version:** 0.6.1
 > **Last updated:** 2026-11-30
 > **Status:** Living documentation (public set)
 
