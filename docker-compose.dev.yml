@@ -1,6 +1,6 @@
 services:
   argus-dev:
-    image: ghcr.io/rohirik/argus:${ARGUS_IMAGE_TAG:-dev}
+    image: ghcr.io/griffin31-public/argus:${ARGUS_IMAGE_TAG:-dev}
     build: .
     container_name: argus-dev
     init: true
@@ -49,7 +49,7 @@ services:
   # Scheduler + run queue worker: same image and volume, different command.
   # Runs survive a restart of either container (they are rows in run_queue).
   argus-dev-worker:
-    image: ghcr.io/rohirik/argus:${ARGUS_IMAGE_TAG:-dev}
+    image: ghcr.io/griffin31-public/argus:${ARGUS_IMAGE_TAG:-dev}
     build: .
     container_name: argus-dev-worker
     init: true

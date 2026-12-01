@@ -58,7 +58,7 @@ One command — generates the vault key, installs, migrates, seeds, and serves:
 ```
 
 Or pull prebuilt multi-arch images (`linux/amd64`, `linux/arm64`) from GHCR:
-`ghcr.io/rohirik/argus:latest` (`main`) or `ghcr.io/rohirik/argus:dev` (`dev`).
+`ghcr.io/griffin31-public/argus:latest` (`main`) or `ghcr.io/griffin31-public/argus:dev` (`dev`).
 
 <details>
 <summary>Manual steps (if you'd rather not use the script)</summary>

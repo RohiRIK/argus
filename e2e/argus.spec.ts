@@ -38,7 +38,8 @@ test.describe("Argus — navigation & workflows", () => {
 
   test("AC-UX6: command palette opens (⌘K), filters, and navigates", async ({ page }) => {
     await page.goto("/dashboard");
-    await page.keyboard.press("Meta+k");
+    await page.waitForLoadState("networkidle");
+    await page.keyboard.press("ControlOrMeta+k");
     const input = page.getByTestId("command-input");
     await expect(input).toBeVisible();
     await input.fill("catalog");

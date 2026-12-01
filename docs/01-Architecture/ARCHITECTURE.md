@@ -36,7 +36,7 @@ One image, two processes, one SQLite file.
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-- `docker-compose.yml` runs both services from `ghcr.io/rohirik/argus`. The web container applies
+- `docker-compose.yml` runs both services from `ghcr.io/griffin31-public/argus`. The web container applies
   migrations on start; the worker starts after the web container is healthy.
 - `ARGUS_PROCESS_ROLE=all` (the default outside Compose) runs the scheduler and worker inside the
   web process, for a single container.
@@ -146,7 +146,7 @@ Linux capabilities. Details in [SECURITY.md](./SECURITY.md).
 
 ## Deployment
 
-- Images: `ghcr.io/rohirik/argus:<version>` and `:latest` from `main`, `:dev` from `dev`, for
+- Images: `ghcr.io/griffin31-public/argus:<version>` and `:latest` from `main`, `:dev` from `dev`, for
   `linux/amd64` and `linux/arm64`.
 - Install, upgrade, backup and restore: [INSTALL.md](../../INSTALL.md).
 - First run: open `https://<host>:8100`, create the first admin with the setup code printed in the
