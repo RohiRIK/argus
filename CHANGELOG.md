@@ -63,7 +63,7 @@ All notable changes to Argus are documented here. Format follows
 - **AI setup is locked until the experimental notice is accepted** — accept it once
   (`POST /api/ai/notice`); until then saving a provider, listing models and testing are
   refused by the server, not just hidden in the UI. The notice links to the
-  [disclaimer](https://argus.rohi-lab.org/disclaimer#ai).
+  [disclaimer](https://argus.griffin31.com/disclaimer#ai).
 - **Daily database backups** — Argus snapshots its whole SQLite database every day at
   03:17 (Argus timezone) with `VACUUM INTO`, and before applying migrations on an upgrade.
   A snapshot missed while the host was off is taken shortly after the next start.
