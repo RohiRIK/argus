@@ -4,14 +4,14 @@ Argus is a self-hosted reporting and automation tool for Microsoft 365. Bug fixe
 
 ## Report a bug or suggest a change
 
-Search [open issues](https://github.com/RohiRIK/argus/issues) first. For a bug, include the Argus version, how you installed it, what you expected, and the smallest set of steps that reproduces it. Replace tenant IDs, email addresses, device names, logs containing customer data, and credentials with placeholders. Use synthetic data in screenshots and test fixtures.
+Search [open issues](https://github.com/griffin31-public/argus/issues) first. For a bug, include the Argus version, how you installed it, what you expected, and the smallest set of steps that reproduces it. Replace tenant IDs, email addresses, device names, logs containing customer data, and credentials with placeholders. Use synthetic data in screenshots and test fixtures.
 
 ## Set up a local checkout
 
 Use Bun 1.3 or later. Start from `dev` and create a short-lived branch. If you don't have write access, work from a fork and target the upstream `dev` branch.
 
 ```bash
-git fetch https://github.com/RohiRIK/argus.git dev
+git fetch https://github.com/griffin31-public/argus.git dev
 git switch -c your-topic FETCH_HEAD
 ./install.sh dev
 ```
