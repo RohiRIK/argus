@@ -4,7 +4,7 @@
 - **Runtime & pkg manager:** Bun 1.3 (`bun` only — never npm/yarn/pnpm)
 - **Framework:** Next.js 16 (App Router, React 19) built with `--webpack` (not Turbopack)
 - **Language:** TypeScript 5.6 (`strict: true`, `@/*` → `src/*`)
-- **Database:** SQLite (WAL mode, FK enforcement) via `bun:sqlite` + Drizzle ORM 0.36 (`drizzle-kit` 0.28)
+- **Database:** SQLite (WAL mode, FK enforcement) via `bun:sqlite` + Drizzle ORM 0.45 (`drizzle-kit` 0.31)
 - **Integrations & jobs:** `@microsoft/microsoft-graph-client`, `node-cron` + durable SQLite run queue (`run_queue` table, leases + retries) drained by a worker, Zod `^3.25.76`
 - **Styling:** Tailwind CSS 3.4 + HSL CSS variables (`Operator` theme, dark/light + 5 palettes); flat theme-aware SVGs in `src/components/icons.tsx` (no icon libraries)
 
@@ -28,7 +28,7 @@
 - `src/services/` — `executor.ts`, `scheduler.ts` (cron → enqueue only; `syncSchedules()` picks up edits made in the web process), `run-queue.ts` (enqueue + wait), `worker.ts` (claims rows with a lease, `ARGUS_MAX_CONCURRENT_RUNS` for reports+automations, `ARGUS_MAX_CONCURRENT_AGENTS` for investigations), `backup.ts` (transactional config export), `db-backup.ts` (`VACUUM INTO` snapshots), `retention.ts` + `maintenance.ts` (daily 03:17 snapshot, optional upload, then history cleanup, scheduled as `system:maintenance`), `backup-remote/` (S3/Azure Blob write-only upload, `.db.enc` encryption, settings on the `backup-remote` integration row, keys in vault as `backup_*`), `reports/` (26 reports), `report-engine/`, `automations/` (`registry.ts`, `engine.ts`, `provision.ts`, `catalog/` 19 automations), `graph/` (`cert.ts`, `provisioner.ts`, `auth.ts` cert+secret, `mailboxes.ts`, `groups.ts`, `connection-test.ts`, `automation-client.ts`, `automation-provisioner.ts`), `dispatch/`, `vault/`, `ai/` (provider config, live model lists, AI SDK model factory), `agents/` (AI investigations: `runner.ts`, `tools.ts`, `templates.ts`, `service.ts`, `deliver.ts`)
 - `src/lib/` — `api.ts` (`ok`/`fail`), `errors.ts` (`ArgusError` subclasses), `validation.ts` (Zod schemas + `parseBody`), `request-origin.ts`, `cron.ts`
 - `src/config/env.ts` — Zod env parser (`ARGUS_ENV`, `ARGUS_MASTER_KEY`, etc.; uncached for test isolation)
-- `drizzle/` — generated SQLite migrations (`0000`–`0030`); never renumber, regenerate on conflict
+- `drizzle/` — generated SQLite migrations (`0000`–`0031`); never renumber, regenerate on conflict
 
 ## Code Style & Conventions
 - **Naming:** `kebab-case` for all files; `{name}Dao` plain objects in `src/db/dao/`; `"use client"` on interactive components.
