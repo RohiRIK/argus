@@ -28,7 +28,7 @@ jobs:
             echo "### Container Images (\`linux/amd64\`, \`linux/arm64\`)"
             echo ""
             echo "\`\`\`bash"
-            echo "docker pull ghcr.io/rohirik/argus:${VERSION}"
+            echo "docker pull ghcr.io/griffin31-public/argus:${VERSION}"
             echo "\`\`\`"
             echo ""
           } > "$NOTES_FILE"

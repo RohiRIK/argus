@@ -6,10 +6,9 @@
 # the build stage. Playwright, drizzle-kit, eslint, TypeScript, Tailwind and
 # tests/ never reach the image.
 #
-# Bun is pinned to the same version as CI (.bun-version) and the base image to a
-# digest, so the image and CI run the same runtime. Bump both together (Dependabot
-# opens the PR for the image).
-ARG BUN_IMAGE=oven/bun:1.3.14-alpine@sha256:5acc90a93e91ff07bf72aa90a7c9f0fa189765aec90b47bdbf2152d2196383c0
+# Bun is pinned to the same version as CI (.bun-version) so the image and CI
+# run the same runtime. Bump both together (Dependabot opens the PR for the image).
+ARG BUN_IMAGE=oven/bun:1.3.14-alpine
 
 FROM ${BUN_IMAGE} AS build
 WORKDIR /app
@@ -27,7 +26,7 @@ RUN bun run build && rm -rf .next/cache
 FROM ${BUN_IMAGE} AS runtime
 WORKDIR /app
 
-LABEL org.opencontainers.image.source="https://github.com/RohiRIK/argus" \
+LABEL org.opencontainers.image.source="https://github.com/griffin31-public/argus" \
       org.opencontainers.image.title="Argus" \
       org.opencontainers.image.description="Self-hosted Microsoft 365 admin notification and reporting system"
 

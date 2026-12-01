@@ -65,7 +65,7 @@ bun run dev:isolated    # ARGUS_ENV=dev, PORT=8101, ARGUS_DB_PATH=./data/argus-d
 
 ## Manual install (Docker)
 
-Prebuilt multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR as `ghcr.io/rohirik/argus:latest` (`main`), `ghcr.io/rohirik/argus:dev` (`dev`), and version tags `v*`.
+Prebuilt multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR as `ghcr.io/griffin31-public/argus:latest` (`main`), `ghcr.io/griffin31-public/argus:dev` (`dev`), and version tags `v*`.
 
 ```bash
 export ARGUS_MASTER_KEY=$(openssl rand -hex 32)
