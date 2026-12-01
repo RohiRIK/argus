@@ -17,6 +17,10 @@
   <img alt="License" src="https://img.shields.io/badge/license-MIT-3b82f6" />
 </p>
 
+<p align="center">
+  <sub>Sponsored by <strong>Oncloud</strong></sub>
+</p>
+
 ---
 
 ## What is Argus?
@@ -251,6 +255,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, checks, and how to open 
 ## License
 
 MIT. See [`LICENSE`](LICENSE).
+
+## Sponsor
+
+Argus is sponsored by **Oncloud**.
 
 ---
 
