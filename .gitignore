@@ -2,8 +2,6 @@
 brief/
 assets/raw/
 assets/*-src.jpg
-.vercel/
 *.log
-.vercel
 .env*
 assets/raw2/

@@ -5,28 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Changelog · Argus</title>
 <meta name="description" content="What changed in Argus, the self-hosted Microsoft 365 reporting and automation app: release highlights and full notes.">
-<link rel="canonical" href="https://argus.rohi-lab.org/changelog">
+<link rel="canonical" href="https://argus.griffin31.com/changelog">
 <meta name="theme-color" content="#0a0e14">
 <meta name="color-scheme" content="dark">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Argus">
-<meta property="og:url" content="https://argus.rohi-lab.org/changelog">
+<meta property="og:url" content="https://argus.griffin31.com/changelog">
 <meta property="og:title" content="Argus changelog">
 <meta property="og:description" content="Scheduled Microsoft 365 reports and audit-first automations with rollback. Self-hosted in Docker, MIT.">
-<meta property="og:image" content="https://argus.rohi-lab.org/og.png">
+<meta property="og:image" content="https://argus.griffin31.com/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Argus: the all-seeing eye for your Microsoft 365 tenant">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Argus: the all-seeing eye for your Microsoft 365 tenant">
 <meta name="twitter:description" content="Scheduled Microsoft 365 reports and audit-first automations with rollback. Self-hosted in Docker, MIT.">
-<meta name="twitter:image" content="https://argus.rohi-lab.org/og.png">
+<meta name="twitter:image" content="https://argus.griffin31.com/og.png">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/inter-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/css/site.css">
 <script src="/js/site.js" defer></script>
-<script src="/_vercel/insights/script.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -49,7 +48,7 @@
       <a href="/#quick-start">Quick start</a>
       <a href="/changelog" aria-current="page">Changelog</a>
       <a href="/why-argus">Why Argus</a>
-      <a class="btn btn-sm btn-ghost" href="https://github.com/RohiRIK/argus">GitHub</a>
+      <a class="btn btn-sm btn-ghost" href="https://github.com/griffin31-public/argus">GitHub</a>
     </nav>
   </div>
 </header>
@@ -59,7 +58,7 @@
   <div class="wrap">
     <p class="kicker">Changelog</p>
     <h1>What's new in <span class="grad">Argus</span></h1>
-    <p class="lede">Release highlights first, then the full notes for every version, rendered from the repository's <a href="https://github.com/RohiRIK/argus/blob/main/CHANGELOG.md">CHANGELOG.md</a>.</p>
+    <p class="lede">Release highlights first, then the full notes for every version, rendered from the repository's <a href="https://github.com/griffin31-public/argus/blob/main/CHANGELOG.md">CHANGELOG.md</a>.</p>
   </div>
 </section>
 <section class="section" aria-labelledby="hl-h">
@@ -180,7 +179,7 @@
 <li><strong>AI setup is locked until the experimental notice is accepted</strong> — accept it once
   (<code>POST /api/ai/notice</code>); until then saving a provider, listing models and testing are
   refused by the server, not just hidden in the UI. The notice links to the
-  <a href="https://argus.rohi-lab.org/disclaimer#ai">disclaimer</a>.</li>
+  <a href="https://argus.griffin31.com/disclaimer#ai">disclaimer</a>.</li>
 <li><strong>Daily database backups</strong> — Argus snapshots its whole SQLite database every day at
   03:17 (Argus timezone) with <code>VACUUM INTO</code>, and before applying migrations on an upgrade.
   A snapshot missed while the host was off is taken shortly after the next start.
@@ -802,9 +801,9 @@ against a live tenant. See <code>NIGHTLY.md</code> and <code>docs/SETUP.md</code
   <div class="wrap foot-inner">
     <p class="motto">Powered by caffeine and questionable life choices.</p>
     <nav class="foot-links" aria-label="Footer">
-      <a href="https://github.com/RohiRIK/argus">GitHub</a>
+      <a href="https://github.com/griffin31-public/argus">GitHub</a>
       <a href="/#contribute">Contribute</a>
-      <a href="https://github.com/RohiRIK/argus/blob/main/LICENSE">MIT License</a>
+      <a href="https://github.com/griffin31-public/argus/blob/main/LICENSE">MIT License</a>
       <a href="/disclaimer">Disclaimer</a>
     </nav>
   </div>

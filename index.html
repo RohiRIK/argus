@@ -5,28 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Argus: self-hosted Microsoft 365 reporting</title>
 <meta name="description" content="Scheduled Microsoft 365 reports that email your team when your rules match, plus guarded automations that fix what they find. Self-hosted, open source (MIT).">
-<link rel="canonical" href="https://argus.rohi-lab.org/">
+<link rel="canonical" href="https://argus.griffin31.com/">
 <meta name="theme-color" content="#0a0e14">
 <meta name="color-scheme" content="dark">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Argus">
-<meta property="og:url" content="https://argus.rohi-lab.org/">
+<meta property="og:url" content="https://argus.griffin31.com/">
 <meta property="og:title" content="Argus: the all-seeing eye for your Microsoft 365 tenant">
 <meta property="og:description" content="Scheduled Microsoft 365 reports and audit-first automations with rollback. Self-hosted in Docker, MIT.">
-<meta property="og:image" content="https://argus.rohi-lab.org/og.png">
+<meta property="og:image" content="https://argus.griffin31.com/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Argus: the all-seeing eye for your Microsoft 365 tenant">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Argus: the all-seeing eye for your Microsoft 365 tenant">
 <meta name="twitter:description" content="Scheduled Microsoft 365 reports and audit-first automations with rollback. Self-hosted in Docker, MIT.">
-<meta name="twitter:image" content="https://argus.rohi-lab.org/og.png">
+<meta name="twitter:image" content="https://argus.griffin31.com/og.png">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/fonts/inter-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/css/site.css">
 <script src="/js/site.js" defer></script>
-<script src="/_vercel/insights/script.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -49,7 +48,7 @@
       <a href="#quick-start">Quick start</a>
       <a href="/changelog">Changelog</a>
       <a href="/why-argus">Why Argus</a>
-      <a class="btn btn-sm btn-ghost" href="https://github.com/RohiRIK/argus">GitHub</a>
+      <a class="btn btn-sm btn-ghost" href="https://github.com/griffin31-public/argus">GitHub</a>
     </nav>
   </div>
 </header>
@@ -63,7 +62,7 @@
       <h1>The all-seeing eye for your <span class="grad">Microsoft&nbsp;365</span> tenant.</h1>
       <p class="lede">Argus runs scheduled Microsoft Graph reports (sign-in failures, inactive guests, expiring app secrets, license waste and more) and emails your team when your rules match. When a report finds a problem, Argus automations can fix it: Audit first, Enforce when you say so, roll back if needed. Runs in Docker on your own infrastructure: one container, or a web and a worker container with Compose.</p>
       <div class="cta">
-        <a class="btn btn-primary" href="https://github.com/RohiRIK/argus">
+        <a class="btn btn-primary" href="https://github.com/griffin31-public/argus">
           <svg aria-hidden="true" viewBox="0 0 16 16" width="18" height="18"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.530 5.47 7.590.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.640-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
           View on GitHub
         </a>
@@ -160,7 +159,7 @@
       <li>Stale Entra devices are listed but never deleted; irreversible changes are labelled before Enforce, and every group removal can be rolled back.</li>
       <li>One run per policy at a time, with the same email templates, audit trail and restart handling as reports.</li>
     </ul>
-    <p class="note"><a href="https://github.com/RohiRIK/argus/blob/main/docs/04-Guides/automations.md">Automations guide&nbsp;→</a></p>
+    <p class="note"><a href="https://github.com/griffin31-public/argus/blob/main/docs/04-Guides/automations.md">Automations guide&nbsp;→</a></p>
   </div>
 </section>
 
@@ -277,7 +276,7 @@
         </tbody>
       </table>
     </div>
-    <p class="note">Licences shown are Microsoft's requirements for the underlying Graph data, not Argus licences. Two alert reports (Security Alerts Digest, DLP Alerts) are still being verified, and two reports use Microsoft Graph beta endpoints. <a href="https://github.com/RohiRIK/argus/blob/main/docs/04-Guides/report-catalog.md">See the full catalog&nbsp;→</a></p>
+    <p class="note">Licences shown are Microsoft's requirements for the underlying Graph data, not Argus licences. Two alert reports (Security Alerts Digest, DLP Alerts) are still being verified, and two reports use Microsoft Graph beta endpoints. <a href="https://github.com/griffin31-public/argus/blob/main/docs/04-Guides/report-catalog.md">See the full catalog&nbsp;→</a></p>
   </div>
 </section>
 
@@ -313,7 +312,7 @@
             <li>Application.Read.All</li><li>Application.ReadWrite.All</li><li>AuditLog.Read.All</li><li>DelegatedPermissionGrant.ReadWrite.All</li><li>Device.Read.All</li><li>DeviceManagementManagedDevices.PrivilegedOperations.All</li><li>DeviceManagementManagedDevices.Read.All</li><li>DeviceManagementManagedDevices.ReadWrite.All</li><li>Directory.Read.All</li><li>Group.Create</li><li>Group.Read.All</li><li>Group.ReadWrite.All</li><li>GroupMember.ReadWrite.All</li><li>IdentityRiskyServicePrincipal.ReadWrite.All</li><li>IdentityRiskyUser.ReadWrite.All</li><li>MailboxSettings.ReadWrite</li><li>Organization.Read.All</li><li>Policy.Read.All</li><li>Policy.ReadWrite.Authorization</li><li>Policy.ReadWrite.ConditionalAccess</li><li>RoleManagement.ReadWrite.Directory</li><li>User-LifeCycleInfo.Read.All</li><li>User.Read.All</li><li>User.ReadWrite.All</li><li>User.RevokeSessions.All</li>
           </ul>
         </details>
-        <p class="more"><a href="https://github.com/RohiRIK/argus/blob/main/docs/01-Architecture/SECURITY.md">Security docs&nbsp;→</a></p>
+        <p class="more"><a href="https://github.com/griffin31-public/argus/blob/main/docs/01-Architecture/SECURITY.md">Security docs&nbsp;→</a></p>
       </aside>
     </div>
   </div>
@@ -342,7 +341,7 @@
     <div class="qs-grid">
       <div class="code-block">
         <div class="code-head"><span>Clone and install with Docker</span><button class="copy" type="button" data-copy="qs1">Copy</button></div>
-        <pre id="qs1"><code>git clone https://github.com/RohiRIK/argus.git
+        <pre id="qs1"><code>git clone https://github.com/griffin31-public/argus.git
 cd argus
 ./install.sh docker</code></pre>
         <p class="code-note">Generates <code>ARGUS_MASTER_KEY</code> into <code>.env</code>, builds the image and serves on <code>https://localhost:8100</code>.</p>
@@ -364,7 +363,7 @@ The ONLY required secret is ARGUS_MASTER_KEY; install.sh generates it into .env.
 When it's up, open https://localhost:8100, create the admin account, and confirm GET /api/health is healthy.</code></pre>
       </div>
     </div>
-    <p class="intro after">Open <strong>https://localhost:8100</strong> (accept the self-signed certificate), create the admin account, then open <strong>Settings → Integrations</strong>. On the <strong>Microsoft 365 Reporting</strong> card, click <strong>Set up</strong>, then <strong>Deploy to Microsoft 365</strong>. If Reporting is already connected, use <strong>Manage</strong> instead. <a href="https://github.com/RohiRIK/argus/blob/main/INSTALL.md">Full install guide&nbsp;→</a></p>
+    <p class="intro after">Open <strong>https://localhost:8100</strong> (accept the self-signed certificate), create the admin account, then open <strong>Settings → Integrations</strong>. On the <strong>Microsoft 365 Reporting</strong> card, click <strong>Set up</strong>, then <strong>Deploy to Microsoft 365</strong>. If Reporting is already connected, use <strong>Manage</strong> instead. <a href="https://github.com/griffin31-public/argus/blob/main/INSTALL.md">Full install guide&nbsp;→</a></p>
     <p class="sr-only" id="copy-live" aria-live="polite"></p>
   </div>
 </section>
@@ -407,7 +406,7 @@ When it's up, open https://localhost:8100, create the admin account, and confirm
         <p>Fork the repo, start from <code>dev</code>, and open a focused PR back to <code>dev</code>. Describe what changed and which checks you ran. Use synthetic data in tests and screenshots.</p>
       </article>
     </div>
-    <p class="note"><a href="https://github.com/RohiRIK/argus/issues">Browse or open an issue on GitHub</a> · <a href="https://github.com/RohiRIK/argus/blob/dev/CONTRIBUTING.md">Read the contribution guide</a></p>
+    <p class="note"><a href="https://github.com/griffin31-public/argus/issues">Browse or open an issue on GitHub</a> · <a href="https://github.com/griffin31-public/argus/blob/dev/CONTRIBUTING.md">Read the contribution guide</a></p>
   </div>
 </section>
 
@@ -417,8 +416,8 @@ When it's up, open https://localhost:8100, create the admin account, and confirm
     <h2 id="final-h">Put an eye on your tenant.</h2>
     <p>Free, open source and running on your own hardware in minutes.</p>
     <div class="cta center">
-      <a class="btn btn-primary" href="https://github.com/RohiRIK/argus">View on GitHub</a>
-      <a class="btn btn-ghost" href="https://github.com/RohiRIK/argus/blob/main/INSTALL.md">Read the install guide</a>
+      <a class="btn btn-primary" href="https://github.com/griffin31-public/argus">View on GitHub</a>
+      <a class="btn btn-ghost" href="https://github.com/griffin31-public/argus/blob/main/INSTALL.md">Read the install guide</a>
     </div>
   </div>
 </section>
@@ -429,9 +428,9 @@ When it's up, open https://localhost:8100, create the admin account, and confirm
   <div class="wrap foot-inner">
     <p class="motto">Powered by caffeine and questionable life choices.</p>
     <nav class="foot-links" aria-label="Footer">
-      <a href="https://github.com/RohiRIK/argus">GitHub</a>
+      <a href="https://github.com/griffin31-public/argus">GitHub</a>
       <a href="/#contribute">Contribute</a>
-      <a href="https://github.com/RohiRIK/argus/blob/main/LICENSE">MIT License</a>
+      <a href="https://github.com/griffin31-public/argus/blob/main/LICENSE">MIT License</a>
       <a href="/disclaimer">Disclaimer</a>
     </nav>
   </div>
