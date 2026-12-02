@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/assets/argus-hero.png" alt="Argus — the all-seeing eye for Microsoft 365" width="640" />
+  <img src="docs/assets/argus-hero-wide.jpg" alt="Argus — the all-seeing eye for Microsoft 365" width="100%" />
 </p>
 
 <h1 align="center">Argus</h1>
