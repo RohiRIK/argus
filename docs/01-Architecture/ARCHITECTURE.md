@@ -36,7 +36,7 @@ One image, two processes, one SQLite file.
 └──────────────────────────────────────────────────────────────────┘
 ```
 
-- `docker-compose.yml` runs both services from `ghcr.io/rohirik/argus`. The web container applies
+- `docker-compose.yml` runs both services from `ghcr.io/griffin31-public/argus`. The web container applies
   migrations on start; the worker starts after the web container is healthy.
 - `ARGUS_PROCESS_ROLE=all` (the default outside Compose) runs the scheduler and worker inside the
   web process, for a single container.
@@ -146,12 +146,59 @@ Linux capabilities. Details in [SECURITY.md](./SECURITY.md).
 
 ## Deployment
 
-- Images: `ghcr.io/rohirik/argus:<version>` and `:latest` from `main`, `:dev` from `dev`, for
+- Images: `ghcr.io/griffin31-public/argus:<version>` and `:latest` from `main`, `:dev` from `dev`, for
   `linux/amd64` and `linux/arm64`.
 - Install, upgrade, backup and restore: [INSTALL.md](../../INSTALL.md).
 - First run: open `https://<host>:8100`, create the first admin with the setup code printed in the
   container log, then connect Microsoft 365 on Settings → Integrations. See
   [SETUP.md](../04-Guides/SETUP.md).
+
+## Diagrams
+
+### Components
+
+```mermaid
+flowchart LR
+  UI["Next.js UI<br/>Catalog · Jobs · Logs"] --> API["Route Handlers"]
+  API --> DAO["Drizzle DAOs"]
+  DAO --> DB[("SQLite + WAL")]
+  API --> SCHED["Cron Scheduler<br/>live reschedule on edit"]
+  SCHED --> Q["Run Queue (worker)<br/>lease · retry · per-job lock"]
+  Q --> EXEC["Executor"]
+  EXEC --> GRAPH["Graph Transport<br/>paginate · $select · retry"]
+  GRAPH --> M365[("Microsoft Graph")]
+  EXEC --> ENGINE["Report Engine<br/>baseline · conditions · template"]
+  EXEC --> MAIL["Email dispatch<br/>sender mailbox"]
+  EXEC --> HOOK["Webhooks<br/>on suppression"]
+  EXEC --> DB
+  VAULT["Encrypted Vault<br/>AES-256-GCM"] -. credentials .- GRAPH
+  VAULT -. mailbox .- MAIL
+```
+
+### Report run, step by step
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Cron
+  participant Queue
+  participant Executor
+  participant Graph
+  participant Engine
+  participant Mailbox
+  participant DB
+  Cron->>Queue: job fires (re-fetched fresh by id)
+  Queue->>Executor: slot acquired (cap N · no self-overlap)
+  Executor->>Graph: fetch (paginated · $select · retry/back-off)
+  Graph-->>Executor: records
+  Executor->>Engine: baseline (>2σ) + condition + template
+  alt condition met
+    Executor->>Mailbox: sendMail (HTML report)
+  else suppressed
+    Executor->>Executor: notify webhooks
+  end
+  Executor->>DB: execution + logs (single transaction)
+```
 
 ---
 

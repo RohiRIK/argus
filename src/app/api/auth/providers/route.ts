@@ -1,6 +1,7 @@
 import { ok, fail } from "@/lib/api";
 import { signInAvailability } from "@/services/auth/entra";
-import { accountMailSender } from "@/services/auth/mail";
+import { getEnv } from "@/config/env";
+import { resetChannel } from "@/services/auth/password-reset";
 
 export const dynamic = "force-dynamic";
 
@@ -10,8 +11,11 @@ export async function GET() {
     return ok({
       password: true,
       microsoft: signInAvailability().available,
-      // "Forgot password?" needs a mailbox to send the code from.
-      passwordReset: Boolean(accountMailSender()),
+      // "Forgot password?": the code goes by email, or to the Argus log without a mailbox.
+      passwordReset: resetChannel() !== null,
+      resetChannel: resetChannel(),
+      // For the host commands the page shows (docker exec / docker logs).
+      containerName: getEnv().ARGUS_CONTAINER_NAME,
     });
   } catch (err) {
     return fail(err);

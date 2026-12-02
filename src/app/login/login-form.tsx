@@ -28,6 +28,8 @@ export function LoginForm() {
   const [busy, setBusy] = useState(false);
   const [microsoft, setMicrosoft] = useState(false);
   const [canReset, setCanReset] = useState(false);
+  const [resetChannel, setResetChannel] = useState<"email" | "log">("email");
+  const [containerName, setContainerName] = useState("argus");
   const [forgot, setForgot] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [email, setEmail] = useState("");
@@ -45,6 +47,8 @@ export function LoginForm() {
       .then((b) => {
         setMicrosoft(Boolean(b.data?.microsoft));
         setCanReset(Boolean(b.data?.passwordReset));
+        if (b.data?.resetChannel === "log") setResetChannel("log");
+        if (typeof b.data?.containerName === "string") setContainerName(b.data.containerName);
       })
       .catch(() => undefined);
   }, []);
@@ -80,7 +84,9 @@ export function LoginForm() {
   const isSetup = mode === "setup";
   const title = forgot ? "Reset your password" : isSetup ? "Create the admin account" : "Sign in to Argus";
   const subtitle = forgot
-    ? "We email you a code, then you choose a new password."
+    ? resetChannel === "log"
+      ? "Argus writes a code to its log, then you choose a new password."
+      : "We email you a code, then you choose a new password."
     : isSetup
     ? "First run: choose the username and password you will sign in with."
     : microsoft
@@ -102,6 +108,8 @@ export function LoginForm() {
           <ForgotPassword
             initialUsername={username}
             minLength={minLen}
+            channel={resetChannel}
+            containerName={containerName}
             onClose={(done) => {
               setForgot(false);
               setNotice(done?.message ?? null);
@@ -252,7 +260,10 @@ export function LoginForm() {
             {!isSetup && mode === "login" && !canReset && (
               <p className="text-[11px] text-fg-muted">
                 Forgot your password? On the host run{" "}
-                <code className="font-mono">docker exec argus bun run auth:reset-password &lt;username&gt;</code>.
+                <code className="font-mono" data-testid="reset-cli-hint">
+                  docker exec {containerName} bun run auth:reset-password &lt;username&gt;
+                </code>
+                .
               </p>
             )}
           </form>

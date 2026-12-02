@@ -46,6 +46,11 @@ const envSchema = z.object({
   // The machine access key derived from ARGUS_MASTER_KEY (`bun run auth:access-key`).
   // "off" disables it once scripts use revocable API tokens (Settings → API).
   ARGUS_ACCESS_KEY_MODE: z.enum(["on", "off"]).default("on"),
+  // Forgot password without a sender mailbox: write the reset code to the Argus log
+  // (only someone with host access can read it). "off" leaves the host CLI as the only way.
+  ARGUS_RESET_CODE_LOG: z.enum(["on", "off"]).default("on"),
+  // Container name shown in the sign-in page's host commands (docker exec / docker logs).
+  ARGUS_CONTAINER_NAME: z.string().trim().regex(/^[\w.-]{1,128}$/u).default("argus"),
   // Container HTTPS front (scripts/container-start.ts). "on" serves HTTPS on PORT
   // with a self-signed or provided certificate; "off" serves plain HTTP.
   ARGUS_TLS: z.enum(["on", "off"]).default("on"),

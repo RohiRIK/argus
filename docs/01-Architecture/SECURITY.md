@@ -174,6 +174,10 @@ The last active admin can never be removed, disabled or demoted.
 - **Forgot password** works only for password accounts an admin opted in. It emails an 8-digit code
   (valid 10 minutes, 5 tries, one use), then the new password ends every session and a
   "password changed" email follows. The reply is the same whether or not the account exists.
+  With no sender mailbox, the code goes to the Argus log (stdout) for any active password
+  account instead: reading it needs host access, the same bar as `auth:reset-password`.
+  Ship logs elsewhere? A code is single-use and dies after 10 minutes or any account change,
+  but `ARGUS_RESET_CODE_LOG=off` removes the path entirely.
 
 ---
 
@@ -192,7 +196,7 @@ The last active admin can never be removed, disabled or demoted.
 ## AI investigations
 
 - Experimental and off until an admin accepts the notice
-  ([disclaimer](https://argus.rohi-lab.org/disclaimer#ai)). Before that, the server refuses saving a
+  ([disclaimer](https://argus.griffin31.com/disclaimer#ai)). Before that, the server refuses saving a
   provider, listing models and testing.
 - Tools are read-only: reports, Graph `GET` through the read-only AI Agents app, and suggesting an
   automation. A suggestion is stored as a proposal; only an admin can approve it, and it becomes an

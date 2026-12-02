@@ -4,7 +4,7 @@
 - **Runtime & pkg manager:** Bun 1.3 (`bun` only — never npm/yarn/pnpm)
 - **Framework:** Next.js 16 (App Router, React 19) built with `--webpack` (not Turbopack)
 - **Language:** TypeScript 5.6 (`strict: true`, `@/*` → `src/*`)
-- **Database:** SQLite (WAL mode, FK enforcement) via `bun:sqlite` + Drizzle ORM 0.36 (`drizzle-kit` 0.28)
+- **Database:** SQLite (WAL mode, FK enforcement) via `bun:sqlite` + Drizzle ORM 0.45 (`drizzle-kit` 0.31)
 - **Integrations & jobs:** `@microsoft/microsoft-graph-client`, `node-cron` + durable SQLite run queue (`run_queue` table, leases + retries) drained by a worker, Zod `^3.25.76`
 - **Styling:** Tailwind CSS 3.4 + HSL CSS variables (`Operator` theme, dark/light + 5 palettes); flat theme-aware SVGs in `src/components/icons.tsx` (no icon libraries)
 
@@ -14,7 +14,7 @@
 - Build / Start: `bun run build` / `bun run start` (`start:dev` serves built app on `8101`)
 - Typecheck / Lint: `bun run typecheck` (`tsc --noEmit`) / `bun run lint` (`eslint src` flat config)
 - DB: `bun run db:generate` (new migration), `bun run db:migrate`, `bun run db:seed` (idempotent: 1 shared report template)
-- Docker: HTTPS-only container — `scripts/container-start.ts` runs `next start` on `127.0.0.1:8180` behind a Bun TLS front on `8100` (self-signed cert in `/app/data/tls/`, or `ARGUS_TLS_CERT_FILE`/`KEY_FILE`); two-stage non-root `USER bun` image (`oven/bun:1.3.14-alpine` pinned by digest, same Bun as CI via `.bun-version`; runtime stage has production deps only) run `read_only` + `cap_drop: [ALL]`; master key from `ARGUS_MASTER_KEY` or `ARGUS_MASTER_KEY_FILE` (Compose secret, `src/config/master-key-file.ts`); `docker-compose.yml` (`8100`), `docker-compose.dev.yml` (`8101`); two services from one image and volume: `argus` (`ARGUS_PROCESS_ROLE=web`) and `argus-worker` (`bun run worker`, scheduler + runs); no Swarm/Traefik/Redis
+- Docker: HTTPS-only container — `scripts/container-start.ts` runs `next start` on `127.0.0.1:8180` behind a Bun TLS front on `8100` (self-signed cert in `/app/data/tls/`, or `ARGUS_TLS_CERT_FILE`/`KEY_FILE`); two-stage non-root `USER bun` image (`oven/bun:1.3.14-alpine`, same Bun as CI via `.bun-version`; runtime stage has production deps only) run `read_only` + `cap_drop: [ALL]`; master key from `ARGUS_MASTER_KEY` or `ARGUS_MASTER_KEY_FILE` (Compose secret, `src/config/master-key-file.ts`); `docker-compose.yml` (`8100`), `docker-compose.dev.yml` (`8101`); two services from one image and volume: `argus` (`ARGUS_PROCESS_ROLE=web`) and `argus-worker` (`bun run worker`, scheduler + runs); no Swarm/Traefik/Redis
 
 ## Testing
 - Unit/integration: `bun test tests/` (`tests/<module>.test.ts`); `tests/automations-smoke.test.ts` runs every automation Audit→Enforce→Rollback through the engine
@@ -28,7 +28,7 @@
 - `src/services/` — `executor.ts`, `scheduler.ts` (cron → enqueue only; `syncSchedules()` picks up edits made in the web process), `run-queue.ts` (enqueue + wait), `worker.ts` (claims rows with a lease, `ARGUS_MAX_CONCURRENT_RUNS` for reports+automations, `ARGUS_MAX_CONCURRENT_AGENTS` for investigations), `backup.ts` (transactional config export), `db-backup.ts` (`VACUUM INTO` snapshots), `retention.ts` + `maintenance.ts` (daily 03:17 snapshot, optional upload, then history cleanup, scheduled as `system:maintenance`), `backup-remote/` (S3/Azure Blob write-only upload, `.db.enc` encryption, settings on the `backup-remote` integration row, keys in vault as `backup_*`), `reports/` (26 reports), `report-engine/`, `automations/` (`registry.ts`, `engine.ts`, `provision.ts`, `catalog/` 19 automations), `graph/` (`cert.ts`, `provisioner.ts`, `auth.ts` cert+secret, `mailboxes.ts`, `groups.ts`, `connection-test.ts`, `automation-client.ts`, `automation-provisioner.ts`), `dispatch/`, `vault/`, `ai/` (provider config, live model lists, AI SDK model factory), `agents/` (AI investigations: `runner.ts`, `tools.ts`, `templates.ts`, `service.ts`, `deliver.ts`)
 - `src/lib/` — `api.ts` (`ok`/`fail`), `errors.ts` (`ArgusError` subclasses), `validation.ts` (Zod schemas + `parseBody`), `request-origin.ts`, `cron.ts`
 - `src/config/env.ts` — Zod env parser (`ARGUS_ENV`, `ARGUS_MASTER_KEY`, etc.; uncached for test isolation)
-- `drizzle/` — generated SQLite migrations (`0000`–`0030`); never renumber, regenerate on conflict
+- `drizzle/` — generated SQLite migrations (`0000`–`0031`); never renumber, regenerate on conflict
 
 ## Code Style & Conventions
 - **Naming:** `kebab-case` for all files; `{name}Dao` plain objects in `src/db/dao/`; `"use client"` on interactive components.
@@ -53,4 +53,4 @@
 - **Two-branch flow (`dev` → `main`):** feature/fix branches merge into `dev` via PR; `dev` promotes to `main` via PR once CI is green (enforced by GitHub rulesets `protect-main` and `protect-dev`).
 - **Isolated local dev:** `bun run dev:isolated` (or `./install.sh dev`) runs on port `8101` with `ARGUS_ENV=dev` and `./data/argus-dev.db` side-by-side with prod on `8100`.
 - **Isolated containers:** `docker compose up -d` (prod, port `8100`, volume `argus-data`) vs `docker compose -f docker-compose.dev.yml up -d` (dev, port `8101`, volume `argus-dev-data`).
-- **CI/CD & GHCR:** GitHub Actions runs `quality`, `e2e` (`bun run e2e:app`), and `docker` smoke checks on `dev`/`main`; pushes build multi-arch (`amd64`/`arm64`) images to `ghcr.io/rohirik/argus` tagged `:dev`, `:latest` (`main`), and `:v*`.
+- **CI/CD & GHCR:** GitHub Actions runs `quality`, `e2e` (`bun run e2e:app`), and `docker` smoke checks on `dev`/`main`; pushes build multi-arch (`amd64`/`arm64`) images to `ghcr.io/griffin31-public/argus` tagged `:dev`, `:latest` (`main`), and `:v*`.

@@ -69,13 +69,15 @@ AI setup is disabled by default. On **Settings → AI** (integration `microsoft3
 3. Test the Microsoft 365 AI Agents connection (read-only Graph GETs through the dedicated agents app), then **Turn on AI investigations**.
 4. Open **/agents** and choose one of the six built-in investigations from the Catalog.
 
-Review the provider's data handling first: https://argus.rohi-lab.org/disclaimer#ai ("Data handling", shown on the AI setup card). Findings can be wrong; suggested changes require admin approval and the Audit → Enforce flow.
+Review the provider's data handling first: https://argus.griffin31.com/disclaimer#ai ("Data handling", shown on the AI setup card). Findings can be wrong; suggested changes require admin approval and the Audit → Enforce flow.
 
 See `docs/04-Guides/ai-investigations.md`.
 
 ## Forgot password
 
 Password reset is available only for local accounts an admin has opted in per user (`selfResetEnabled`), and only when the account has an email address — reset email is sent from the configured sender mailbox (`src/services/auth/password-reset.ts`, `eligible`). Flow: request code (8 digits, valid 10 minutes) → verify code → complete reset. The reply is the same for every username, and the current password keeps working until the reset completes.
+
+Without a sender mailbox (a fresh install), the code is written to the Argus log instead, for any active local account (`resetChannel` in the same file): `docker logs argus 2>&1 | grep 'reset code'`. `ARGUS_RESET_CODE_LOG=off` disables it; `ARGUS_CONTAINER_NAME` sets the container name the sign-in page shows.
 
 ## Verify it works
 

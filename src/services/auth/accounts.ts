@@ -1,5 +1,6 @@
 import { usersDao, normalizeUsername, isEmailAddress } from "@/db/dao/users";
 import type { User } from "@/db/schema";
+import { getEnv } from "@/config/env";
 import { ConflictError, UnauthorizedError, ValidationError } from "@/lib/errors";
 import { deriveSetupCode, verifySetupCode } from "@/lib/auth/access";
 
@@ -96,7 +97,7 @@ export async function createFirstUser(
   assertNotThrottled(keys, now);
   if (!(await verifySetupCode(opts.masterKeyHex, setupCode))) {
     recordFailure(keys, now);
-    throw new ValidationError("That setup code is not right. Find it in the Argus log: docker logs argus | grep 'setup code'", {
+    throw new ValidationError(`That setup code is not right. Find it in the Argus log: docker logs ${getEnv().ARGUS_CONTAINER_NAME} | grep 'setup code'`, {
       setupCode: "Wrong setup code",
     });
   }
