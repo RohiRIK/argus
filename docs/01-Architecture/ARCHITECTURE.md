@@ -153,6 +153,53 @@ Linux capabilities. Details in [SECURITY.md](./SECURITY.md).
   container log, then connect Microsoft 365 on Settings → Integrations. See
   [SETUP.md](../04-Guides/SETUP.md).
 
+## Diagrams
+
+### Components
+
+```mermaid
+flowchart LR
+  UI["Next.js UI<br/>Catalog · Jobs · Logs"] --> API["Route Handlers"]
+  API --> DAO["Drizzle DAOs"]
+  DAO --> DB[("SQLite + WAL")]
+  API --> SCHED["Cron Scheduler<br/>live reschedule on edit"]
+  SCHED --> Q["Run Queue (worker)<br/>lease · retry · per-job lock"]
+  Q --> EXEC["Executor"]
+  EXEC --> GRAPH["Graph Transport<br/>paginate · $select · retry"]
+  GRAPH --> M365[("Microsoft Graph")]
+  EXEC --> ENGINE["Report Engine<br/>baseline · conditions · template"]
+  EXEC --> MAIL["Email dispatch<br/>sender mailbox"]
+  EXEC --> HOOK["Webhooks<br/>on suppression"]
+  EXEC --> DB
+  VAULT["Encrypted Vault<br/>AES-256-GCM"] -. credentials .- GRAPH
+  VAULT -. mailbox .- MAIL
+```
+
+### Report run, step by step
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Cron
+  participant Queue
+  participant Executor
+  participant Graph
+  participant Engine
+  participant Mailbox
+  participant DB
+  Cron->>Queue: job fires (re-fetched fresh by id)
+  Queue->>Executor: slot acquired (cap N · no self-overlap)
+  Executor->>Graph: fetch (paginated · $select · retry/back-off)
+  Graph-->>Executor: records
+  Executor->>Engine: baseline (>2σ) + condition + template
+  alt condition met
+    Executor->>Mailbox: sendMail (HTML report)
+  else suppressed
+    Executor->>Executor: notify webhooks
+  end
+  Executor->>DB: execution + logs (single transaction)
+```
+
 ---
 
 **See also:** [API](./API.md) · [Database](./DATABASE.md) · [Services](./SERVICES.md) · [Security](./SECURITY.md) · [UI](./UI.md) · [Testing](./TESTING.md)
