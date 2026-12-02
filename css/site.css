@@ -340,3 +340,8 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; word-bre
 .byom-list { list-style: none; padding: 0; margin: 16px 0 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .byom-list li { padding: 6px 14px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--panel); color: var(--bone); font-size: 14px; }
 .byom-note { margin-top: 14px; color: var(--muted); font-size: 14px; }
+.hero .partner { font-size: 19px; gap: 10px; }
+.hero .partner img[src$=".png"] { width: 32px; height: 32px; }
+.hero .partner img[src$=".svg"] { width: auto; height: 22px; }
+.hero .hero-partners { flex-wrap: nowrap; gap: 14px; white-space: nowrap; }
+@media (max-width: 1100px) { .hero .hero-partners { gap: 10px; } .hero .partner { font-size: 16px; gap: 8px; } .hero .partner img[src$=".png"] { width: 26px; height: 26px; } .hero .partner img[src$=".svg"] { height: 18px; } }
