@@ -196,7 +196,7 @@ The last active admin can never be removed, disabled or demoted.
 ## AI investigations
 
 - Experimental and off until an admin accepts the notice
-  ([disclaimer](https://argus.rohi-lab.org/disclaimer#ai)). Before that, the server refuses saving a
+  ([disclaimer](https://argus.griffin31.com/disclaimer#ai)). Before that, the server refuses saving a
   provider, listing models and testing.
 - Tools are read-only: reports, Graph `GET` through the read-only AI Agents app, and suggesting an
   automation. A suggestion is stored as a proposal; only an admin can approve it, and it becomes an

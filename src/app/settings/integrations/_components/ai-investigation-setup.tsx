@@ -6,7 +6,7 @@ import { Badge, Button, Card, CardContent, CardHeader, CardTitle, Skeleton } fro
 import { aiSettingsApi } from "@/lib/ai-settings-api";
 import { useCurrentUser } from "@/lib/use-current-user";
 
-const DISCLAIMER = "https://argus.rohi-lab.org/disclaimer#ai";
+const DISCLAIMER = "https://argus.griffin31.com/disclaimer#ai";
 
 interface InvestigationView {
   enabled: boolean;
