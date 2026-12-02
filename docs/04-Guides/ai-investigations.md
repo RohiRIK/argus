@@ -14,7 +14,7 @@ AI is off by default and stays locked until an admin accepts the experimental-fe
 4. Save a provider and model, test the connection, then **Turn on AI investigations**.
 5. Open **/agents** and choose one of the six built-in investigations from the Catalog.
 
-Review the provider's data handling first: https://argus.rohi-lab.org/disclaimer#ai ("Data handling", shown on the AI setup card).
+Review the provider's data handling first: https://argus.griffin31.com/disclaimer#ai ("Data handling", shown on the AI setup card).
 
 ## 2. Providers
 
