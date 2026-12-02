@@ -320,3 +320,23 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; word-bre
 .legal li { margin-top: 12px; }
 .legal strong { color: var(--bone); }
 .hl-next { grid-column: 1 / -1; border-color: rgba(124,196,255,.45); }
+
+/* Footer partners */
+.partners { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 18px; padding: 6px 0 18px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+.partners-label { font-size: 12px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); }
+.partners-sep { color: var(--line-2); }
+.partner { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; color: var(--bone); font-weight: 700; font-size: 16px; text-decoration: none; opacity: .75; transition: opacity .15s; }
+.partner:hover, .partner:focus-visible { opacity: 1; }
+.partner img { display: block; }
+.hero-grid { row-gap: 0; }
+.hero-actions, .hero-partners { align-self: start; }
+.hero .hero-partners { margin: 32px 0 0; padding: 0; border: 0; min-height: 52px; }
+@media (min-width: 1100px) { .trust { flex-wrap: nowrap; white-space: nowrap; gap: 8px 18px; } }
+@media (max-width: 860px) { .hero .hero-partners { display: none; } }
+
+/* Bring your own model */
+.byom { margin-top: 48px; padding-top: 32px; border-top: 1px solid var(--line); text-align: center; }
+.byom-title { color: var(--amber); font-size: 13px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.byom-list { list-style: none; padding: 0; margin: 16px 0 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.byom-list li { padding: 6px 14px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--panel); color: var(--bone); font-size: 14px; }
+.byom-note { margin-top: 14px; color: var(--muted); font-size: 14px; }
