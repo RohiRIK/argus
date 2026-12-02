@@ -6,6 +6,8 @@ All notable changes to Argus are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.6.2] — 2026-12-01
+
 ### Added
 - **Forgot password without a mailbox** — when Argus has no sender mailbox yet, "Forgot
   password?" still appears on the sign-in page: the 8-digit code goes to the Argus log
@@ -15,10 +17,21 @@ All notable changes to Argus are documented here. Format follows
   same result (all sessions signed out). `ARGUS_RESET_CODE_LOG=off` turns it off. Once a
   sender mailbox is set up, the emailed code for opted-in accounts applies as before.
 
+### Changed
+- **Repository moved to `griffin31-public/argus`** — container images now publish to
+  `ghcr.io/griffin31-public/argus`; update `image:` lines and `docker pull` commands that
+  still name `ghcr.io/rohirik/argus`. Docs, Compose files and links follow the new location.
+- **Sponsor** — the README now credits Oncloud as the project's sponsor.
+
 ### Fixed
 - **Host commands on the sign-in page name the real container** — the reset-password hint,
   the reset-code hint and the setup-code error used a fixed `argus`; set
   `ARGUS_CONTAINER_NAME` when your container has another name (default `argus`).
+
+### Security
+- **drizzle-orm 0.45.4** — upgraded `drizzle-orm` (`0.36.4` → `0.45.4`) and `drizzle-kit`
+  (`0.28.1` → `0.31.11`) to address a high-severity SQL identifier escaping advisory.
+- **Dependency updates** — minor and patch bumps across runtime and CI dependencies.
 
 ## [0.6.1] — 2026-11-30
 
