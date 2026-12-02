@@ -19,7 +19,7 @@ import markdown
 ROOT = Path(__file__).resolve().parent.parent
 src = Path(sys.argv[1])
 ref = sys.argv[2] if len(sys.argv) > 2 else "main"
-gh = f"https://github.com/RohiRIK/argus/blob/{ref}/"
+gh = f"https://github.com/griffin31-public/argus/blob/{ref}/"
 
 text = src.read_text(encoding="utf-8")
 parts = re.split(r"^## ", text, flags=re.M)
