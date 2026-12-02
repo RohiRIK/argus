@@ -17,13 +17,6 @@
   <img alt="License" src="https://img.shields.io/badge/license-MIT-3b82f6" />
 </p>
 
-<p align="center">
-  <sub>Powered by</sub><br/>
-  <a href="https://www.griffin31.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/partners/griffin31-light.png"><img src="docs/assets/partners/griffin31-dark.png" alt="Griffin31" height="36"></picture></a> <strong>Griffin31</strong>
-  &nbsp;&nbsp;×&nbsp;&nbsp;
-  <a href="https://www.oncld.io/en/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/partners/oncloud-light.svg"><img src="docs/assets/partners/oncloud-dark.svg" alt="Oncloud" height="24"></picture></a>
-</p>
-
 ---
 
 ## What is Argus?
@@ -104,16 +97,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, checks and how to open a
 
 MIT. See [LICENSE](LICENSE).
 
-## Powered by
-
-Argus is powered by [Griffin31](https://www.griffin31.com/) and [Oncloud](https://www.oncld.io/en/).
-
-<p>
-  <a href="https://www.griffin31.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/partners/griffin31-light.png"><img src="docs/assets/partners/griffin31-dark.png" alt="Griffin31" height="48"></picture></a>
-  &nbsp;&nbsp;&nbsp;
-  <a href="https://www.oncld.io/en/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/partners/oncloud-light.svg"><img src="docs/assets/partners/oncloud-dark.svg" alt="Oncloud" height="32"></picture></a>
-</p>
-
 ---
 
-<p align="center"><sub>Powered by caffeine and questionable life choices.</sub></p>
+<p align="right">
+  <a href="https://www.griffin31.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/partners/griffin31-wordmark-light.png"><img align="left" hspace="10" src="docs/assets/partners/griffin31-wordmark-dark.png" alt="Griffin31" height="36"></picture></a>
+  <a href="https://www.oncld.io/en/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/partners/oncloud-light.svg"><img align="left" hspace="10" src="docs/assets/partners/oncloud-dark.svg" alt="Oncloud" height="20"></picture></a>
+  <sub>Powered by caffeine and questionable life choices.</sub>
+</p>
