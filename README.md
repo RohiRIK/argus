@@ -100,7 +100,7 @@ MIT. See [LICENSE](LICENSE).
 ---
 
 <p align="right">
-  <a href="https://www.griffin31.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/partners/griffin31-wordmark-light.png"><img align="left" hspace="10" src="docs/assets/partners/griffin31-wordmark-dark.png" alt="Griffin31" height="36"></picture></a>
-  <a href="https://www.oncld.io/en/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/partners/oncloud-light.svg"><img align="left" hspace="10" src="docs/assets/partners/oncloud-dark.svg" alt="Oncloud" height="20"></picture></a>
+  <a href="https://www.griffin31.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/partners/griffin31-wordmark-light.png"><img align="left" hspace="6" src="docs/assets/partners/griffin31-wordmark-dark.png" alt="Griffin31" height="32"></picture></a>
+  <a href="https://www.oncld.io/en/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/partners/oncloud-light.svg"><img align="left" hspace="6" src="docs/assets/partners/oncloud-dark.svg" alt="Oncloud" height="32"></picture></a>
   <sub>Powered by caffeine and questionable life choices.</sub>
 </p>
