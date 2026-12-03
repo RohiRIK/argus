@@ -62,6 +62,7 @@ drizzle/           # generated SQLite migrations (0000–0030)
 - **Secrets:** Only `ARGUS_MASTER_KEY` belongs in `.env`; all other credentials/private keys stay AES-256-GCM encrypted in SQLite `vault`.
 - **UI discipline:** In-house stroke SVGs only; flat `1px` borders instead of card shadows; zero exposure of stack traces.
 - **Commits & PRs:** Write short, plain-English commit messages and PR descriptions for humans — explain *what* changed and *why*, avoid robotic filler or overly verbose bullet lists, and keep subject lines concise (`type(scope): summary`).
+- **Dependencies (stable only):** Never upgrade to non-stable, pre-release (`alpha`/`beta`/`rc`/`canary`), or toolchain-incompatible major versions (e.g., stay within `eslint-config-next` / `typescript-eslint` peer ranges; prefer LTS/stable releases only).
 
 ## Commands
 

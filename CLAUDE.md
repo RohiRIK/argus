@@ -52,6 +52,7 @@
 ## Branching & DevOps
 - **Two-branch flow (`dev` → `main`):** feature/fix branches merge into `dev` via PR; `dev` promotes to `main` via PR once CI is green (enforced by GitHub rulesets `protect-main` and `protect-dev`).
 - **Commits & PRs:** Write short, plain-English commit messages and PR descriptions for humans — explain *what* changed and *why*, avoid robotic filler or overly verbose bullet lists, and keep subject lines concise (`type(scope): summary`).
+- **Dependencies (stable only):** Never upgrade to non-stable, pre-release (`alpha`/`beta`/`rc`/`canary`), or toolchain-incompatible major versions (e.g., stay within `eslint-config-next` / `typescript-eslint` peer ranges; prefer LTS/stable releases only).
 - **Isolated local dev:** `bun run dev:isolated` (or `./install.sh dev`) runs on port `8101` with `ARGUS_ENV=dev` and `./data/argus-dev.db` side-by-side with prod on `8100`.
 - **Isolated containers:** `docker compose up -d` (prod, port `8100`, volume `argus-data`) vs `docker compose -f docker-compose.dev.yml up -d` (dev, port `8101`, volume `argus-dev-data`).
 - **CI/CD & GHCR:** GitHub Actions runs `quality`, `e2e` (`bun run e2e:app`), and `docker` smoke checks on `dev`/`main`; pushes build multi-arch (`amd64`/`arm64`) images to `ghcr.io/griffin31-public/argus` tagged `:dev`, `:latest` (`main`), and `:v*`.
