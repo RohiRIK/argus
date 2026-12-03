@@ -1,6 +1,17 @@
 <div class="hl-grid">
   <article class="hl hl-latest">
-    <p class="hl-tag">v0.6.0 · 2026-11-30 · latest release</p>
+    <p class="hl-tag">v0.6.3 · 2026-12-03 · latest release</p>
+    <h3>Security hardening, Tailwind CSS 4, TypeScript 6, mailbox-free recovery</h3>
+    <ul>
+      <li><strong>Security updates (0.6.1–0.6.3):</strong> upgraded <code>zod</code> to 4.6.7, <code>drizzle-orm</code> to 0.45.4, <code>next</code> to 16.5.0, <code>node-cron</code> to 4.6.0, and refreshed transitive dependencies to clear all critical and high security advisories.</li>
+      <li><strong>Tailwind CSS 4.3.5 &amp; TypeScript 6.0.3:</strong> CSS-first design tokens in <code>globals.css</code>, built-in container queries on the catalog grid, pure-CSS command palette entry transitions, and stricter TypeScript 6 checks.</li>
+      <li><strong>Recovery email &amp; mailbox-free reset:</strong> optional second recovery email per account, plus host-log reset codes when Argus has no sender mailbox configured yet.</li>
+      <li><strong>New home:</strong> repository and container images moved to <code>ghcr.io/griffin31-public/argus</code>.</li>
+    </ul>
+    <p class="hl-more"><a href="#v0-6-3">Full notes&nbsp;↓</a></p>
+  </article>
+  <article class="hl">
+    <p class="hl-tag">v0.6.0 · 2026-11-30</p>
     <h3>AI investigations, backups, API tokens, hardened container</h3>
     <ul>
       <li><strong>AI investigations (experimental):</strong> read-only agents that inspect your tenant and report findings, with many model providers. Anything an agent suggests is only a proposal an admin approves into an Audit-mode automation; setup stays locked until the <a href="/disclaimer#ai">experimental notice</a> is accepted.</li>
