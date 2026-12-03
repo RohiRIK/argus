@@ -1086,7 +1086,8 @@ export function CatalogClient({
           }
         />
       ) : viewMode === "cards" ? (
-        <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3" data-testid="catalog-grid">
+        <div className="@container">
+          <div className="grid gap-3 @2xl:grid-cols-2 @5xl:grid-cols-3" data-testid="catalog-grid">
           {filtered.map((item) => {
             const readiness = readinessFor(item);
             const cadence = CADENCE_LABEL[item.recommendedSchedule];
@@ -1158,6 +1159,7 @@ export function CatalogClient({
               </div>
             );
           })}
+          </div>
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border border-border/75 bg-surface" data-testid="catalog-list">
