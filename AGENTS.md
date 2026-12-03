@@ -1,7 +1,7 @@
 # Argus — Knowledge Base
 
-**Updated:** 2026-12-01
-**Version:** 0.6.2
+**Updated:** 2026-12-03
+**Version:** 0.6.3
 
 ## Overview
 
