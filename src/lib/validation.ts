@@ -2,6 +2,22 @@ import { z } from "zod";
 import { ValidationError } from "./errors";
 import { isValidCron } from "./cron";
 
+/**
+ * Like `.partial()`, but unwraps `.default(...)` so omitted keys in PUT/PATCH
+ * payloads remain `undefined` instead of resetting to defaults (Zod v4 applies
+ * `.default()` inside `.optional()` even when a key is absent).
+ */
+export function partialPatch<T extends z.ZodRawShape>(schema: z.ZodObject<T>) {
+  const next: Record<string, z.ZodTypeAny> = {};
+  for (const [key, field] of Object.entries(schema.shape)) {
+    const inner = field instanceof z.ZodDefault ? (field.unwrap() as z.ZodTypeAny) : (field as z.ZodTypeAny);
+    next[key] = inner.optional();
+  }
+  return z.object(next) as unknown as z.ZodObject<{
+    [K in keyof T]: z.ZodOptional<T[K] extends z.ZodDefault<infer Inner> ? Inner : T[K]>;
+  }>;
+}
+
 export const conditionalRulesSchema = z
   .object({
     mode: z.enum(["always", "count_gt", "count_changed", "anomaly", "new_items", "metric_delta"]),
@@ -20,7 +36,7 @@ const jobBaseSchema = z.object({
   name: z.string().min(1).max(120),
   description: z.string().max(2000).default(""),
   reportType: z.string().min(1),
-  params: z.record(z.unknown()).default({}),
+  params: z.record(z.string(), z.unknown()).default({}),
   scheduleType: z.enum(["preset", "cron"]),
   schedulePreset: z.string().nullable().optional(),
   cronExpression: z.string().nullable().optional(),
@@ -45,7 +61,7 @@ export const jobInputSchema = jobBaseSchema
   });
 
 /** Partial schema for PUT (any subset of fields; no cross-field refinement). */
-export const jobUpdateSchema = jobBaseSchema.partial();
+export const jobUpdateSchema = partialPatch(jobBaseSchema);
 
 export type JobInput = z.infer<typeof jobInputSchema>;
 
@@ -54,7 +70,7 @@ const automationPolicyBaseSchema = z.object({
   description: z.string().max(2000).default(""),
   automationType: z.string().min(1),
   mode: z.enum(["audit", "enforce"]).default("audit"),
-  params: z.record(z.unknown()).default({}),
+  params: z.record(z.string(), z.unknown()).default({}),
   scheduleType: z.enum(["manual", "preset", "cron"]).default("preset"),
   schedulePreset: z.string().nullable().optional(),
   cronExpression: z.string().nullable().optional(),
@@ -76,7 +92,7 @@ export const automationPolicyInputSchema = automationPolicyBaseSchema
     path: ["cronExpression"],
   });
 
-export const automationPolicyUpdateSchema = automationPolicyBaseSchema.partial();
+export const automationPolicyUpdateSchema = partialPatch(automationPolicyBaseSchema);
 
 export type AutomationPolicyInput = z.infer<typeof automationPolicyInputSchema>;
 
@@ -165,7 +181,7 @@ export const webhookInputSchema = z.object({
   payloadTemplate: z.string().nullable().optional(),
   enabled: z.boolean().default(true),
 });
-export const webhookUpdateSchema = webhookInputSchema.partial();
+export const webhookUpdateSchema = partialPatch(webhookInputSchema);
 
 export const templateInputSchema = z.object({
   name: z.string().trim().min(1, "Template name is required").max(120),
@@ -182,9 +198,9 @@ export const templateInputSchema = z.object({
   language: z.enum(["en", "he"]).default("en"),
 });
 
-export const templateUpdateSchema = templateInputSchema
-  .omit({ isDefault: true, reportType: true })
-  .partial();
+export const templateUpdateSchema = partialPatch(
+  templateInputSchema.omit({ isDefault: true, reportType: true }),
+);
 
 export const recipientGroupCreateSchema = z
   .object({

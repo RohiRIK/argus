@@ -90,7 +90,7 @@ describe("zod → JSON Schema", () => {
       b: z.number().int().min(1).max(5).default(2),
       c: z.array(z.string()).max(3).optional(),
       d: z.enum(["x", "y"]).nullable(),
-      e: z.record(z.unknown()),
+      e: z.record(z.string(), z.unknown()),
       f: z.discriminatedUnion("k", [z.object({ k: z.literal("one") }), z.object({ k: z.literal("two"), v: z.boolean() })]),
       g: z.string().refine((v) => v.length > 0),
       h: z.coerce.number().int(),

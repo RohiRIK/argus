@@ -997,6 +997,7 @@ export function ReportingIntegration({ showConsent }: { showConsent: boolean }) 
                             <>
                               <a
                                 href={`/api/integrations/${PROVIDER}/cert?download=1`}
+                                download
                                 className="inline-flex h-8 items-center rounded-lg border border-border px-3 text-xs font-medium text-fg hover:bg-surface-2"
                               >
                                 Download .cer

@@ -42,7 +42,7 @@ export type AuthMode = "access-key" | "off";
 
 const enc = new TextEncoder();
 
-function hexToBytes(hex: string): Uint8Array {
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(hex.length / 2);
   for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
   return out;
@@ -54,7 +54,7 @@ function toBase64Url(bytes: ArrayBuffer): string {
   return btoa(bin).replace(/\+/gu, "-").replace(/\//gu, "_").replace(/=+$/u, "");
 }
 
-async function hmac(keyBytes: Uint8Array, message: string): Promise<ArrayBuffer> {
+async function hmac(keyBytes: Uint8Array<ArrayBuffer>, message: string): Promise<ArrayBuffer> {
   const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, [
     "sign",
   ]);
@@ -103,7 +103,7 @@ export async function verifySetupCode(masterKeyHex: string, candidate: string): 
   return timingSafeEqual(norm(await deriveSetupCode(masterKeyHex)), norm(candidate));
 }
 
-async function sessionKey(masterKeyHex: string): Promise<Uint8Array> {
+async function sessionKey(masterKeyHex: string): Promise<Uint8Array<ArrayBuffer>> {
   assertMasterKey(masterKeyHex);
   return new Uint8Array(await hmac(hexToBytes(masterKeyHex), SESSION_LABEL));
 }

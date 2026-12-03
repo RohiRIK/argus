@@ -124,7 +124,7 @@ export function buildAgentTools(ctx: AgentToolContext): ToolSet {
         "Run one Argus report by id and get its summary and up to 40 rows. Use list_reports first to find ids.",
       inputSchema: z.object({
         reportId: z.string().describe("Report id from list_reports"),
-        params: z.record(z.unknown()).optional().describe("Optional report parameters"),
+        params: z.record(z.string(), z.unknown()).optional().describe("Optional report parameters"),
       }),
       execute: logged(ctx, "run_report", async ({ reportId, params }: { reportId: string; params?: Record<string, unknown> }) => {
         const def = getReport(reportId);
@@ -180,7 +180,7 @@ export function buildAgentTools(ctx: AgentToolContext): ToolSet {
         "Suggest running an automation to fix an issue you found. An admin reviews it; it first runs in Audit (what-if) mode. Use only when the evidence clearly supports the change.",
       inputSchema: z.object({
         automationId: z.string(),
-        params: z.record(z.unknown()).default({}),
+        params: z.record(z.string(), z.unknown()).default({}),
         reason: z.string().min(1).max(1000).describe("Why this change is needed, citing your evidence"),
       }),
       execute: logged(
