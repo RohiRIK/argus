@@ -3,7 +3,7 @@
 ## Tech Stack
 - **Runtime & pkg manager:** Bun 1.3 (`bun` only — never npm/yarn/pnpm)
 - **Framework:** Next.js 16 (App Router, React 19) built with `--webpack` (not Turbopack)
-- **Language:** TypeScript 5.6 (`strict: true`, `@/*` → `src/*`)
+- **Language:** TypeScript 6.0 (`strict: true`, `@/*` → `src/*`)
 - **Database:** SQLite (WAL mode, FK enforcement) via `bun:sqlite` + Drizzle ORM 0.45 (`drizzle-kit` 0.31)
 - **Integrations & jobs:** `@microsoft/microsoft-graph-client`, `node-cron` + durable SQLite run queue (`run_queue` table, leases + retries) drained by a worker, Zod `^3.25.76`
 - **Styling:** Tailwind CSS 3.4 + HSL CSS variables (`Operator` theme, dark/light + 5 palettes); flat theme-aware SVGs in `src/components/icons.tsx` (no icon libraries)
@@ -51,6 +51,7 @@
 
 ## Branching & DevOps
 - **Two-branch flow (`dev` → `main`):** feature/fix branches merge into `dev` via PR; `dev` promotes to `main` via PR once CI is green (enforced by GitHub rulesets `protect-main` and `protect-dev`).
+- **Commits & PRs:** Write short, plain-English commit messages and PR descriptions for humans — explain *what* changed and *why*, avoid robotic filler or overly verbose bullet lists, and keep subject lines concise (`type(scope): summary`).
 - **Isolated local dev:** `bun run dev:isolated` (or `./install.sh dev`) runs on port `8101` with `ARGUS_ENV=dev` and `./data/argus-dev.db` side-by-side with prod on `8100`.
 - **Isolated containers:** `docker compose up -d` (prod, port `8100`, volume `argus-data`) vs `docker compose -f docker-compose.dev.yml up -d` (dev, port `8101`, volume `argus-dev-data`).
 - **CI/CD & GHCR:** GitHub Actions runs `quality`, `e2e` (`bun run e2e:app`), and `docker` smoke checks on `dev`/`main`; pushes build multi-arch (`amd64`/`arm64`) images to `ghcr.io/griffin31-public/argus` tagged `:dev`, `:latest` (`main`), and `:v*`.
