@@ -4,6 +4,7 @@ import { auditDao } from "@/db/dao/audit";
 import type { Agent } from "@/db/schema";
 import { isValidCron } from "@/lib/cron";
 import { NotFoundError, ValidationError } from "@/lib/errors";
+import { partialPatch } from "@/lib/validation";
 import { addOrReplaceAgent, removeAgent } from "@/services/scheduler";
 import { modelConnections } from "@/services/ai/connections";
 import { getAgentTemplate } from "./templates";
@@ -44,7 +45,7 @@ function checkReports(ids: readonly string[]) {
 
 // Typed by their parsed output (defaults applied), which is what parseBody returns.
 export const agentInputSchema = baseSchema as unknown as z.ZodType<z.output<typeof baseSchema>>;
-export const agentUpdateSchema = baseSchema.partial() as unknown as z.ZodType<Partial<z.output<typeof baseSchema>>>;
+export const agentUpdateSchema = partialPatch(baseSchema) as unknown as z.ZodType<Partial<z.output<typeof baseSchema>>>;
 export const agentFromTemplateSchema = z.object({ templateId: z.string().min(1), manual: z.boolean().optional() });
 
 export type AgentInput = z.output<typeof baseSchema>;

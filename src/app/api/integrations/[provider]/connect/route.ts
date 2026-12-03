@@ -5,7 +5,7 @@ import { z } from "zod";
 
 export const dynamic = "force-dynamic";
 
-const schema = z.object({ name: z.string().optional(), config: z.record(z.unknown()).optional() });
+const schema = z.object({ name: z.string().optional(), config: z.record(z.string(), z.unknown()).optional() });
 
 /** POST /api/integrations/:provider/connect — mark connected, store config. */
 export async function POST(req: Request, { params }: { params: Promise<{ provider: string }> }) {
