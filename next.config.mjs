@@ -6,6 +6,11 @@ const nextConfig = {
   reactStrictMode: true,
   // Hide the dev-only overlay badge so the local chrome matches production.
   devIndicators: false,
+  // Keep Next.js 16.5 from auto-appending generated blocks to Argus's AGENTS.md.
+  agentRules: false,
+  experimental: {
+    agentUpgrade: false,
+  },
   // Next 16: top-level (was experimental.serverComponentsExternalPackages).
   // node-cron and the Graph SDK are server-only; keep them out of bundling.
   serverExternalPackages: ["node-cron", "@microsoft/microsoft-graph-client"],
