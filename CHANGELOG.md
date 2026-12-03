@@ -6,6 +6,31 @@ All notable changes to Argus are documented here. Format follows
 
 ## [Unreleased]
 
+## [0.6.3] — 2026-12-03
+
+### Changed
+- **Tailwind CSS 4.3.5** — moved from Tailwind CSS `3.4.19` to `4.3.5` with `@tailwindcss/postcss`,
+  consolidating all Operator design tokens into `src/app/globals.css` and removing `tailwind.config.ts`
+  and `autoprefixer`. Adopted built-in container queries (`@container`) on the Catalog grid and
+  pure-CSS `@starting-style` entry transitions on the Command Palette (`⌘K`). All five color themes
+  and light/dark modes remain unchanged.
+- **TypeScript 6.0.3 & `@types/node` 26.6.11** — upgraded to the latest stable TypeScript supported
+  by `eslint-config-next` / `typescript-eslint` (`<6.1.0`) and Node 26 LTS types, and enabled
+  `erasableSyntaxOnly` and `noUncheckedSideEffectImports` in `tsconfig.json`.
+- **Runtime & CI maintenance** — bumped `next` / `eslint-config-next` (`16.5.0`), `ai` (`7.0.188`)
+  and `@ai-sdk/*` providers, `node-cron` (`4.6.0`), `eslint` (`10.16.0`), `tailwind-merge` (`3.7.3`),
+  `@playwright/test` (`1.65.2`), and GitHub Actions (`actions/download-artifact@v8`,
+  `docker/setup-buildx-action@v4`, `docker/setup-qemu-action@v4`). Disabled Next.js 16.5's automatic
+  `AGENTS.md` rewriting in `next.config.mjs`.
+
+### Security
+- **Zod 4.6.7** — upgraded `zod` (`3.25.76` → `4.6.7`) to fix the high-severity memory-exhaustion
+  advisory on oversized constrained collections (Dependabot alert #6), migrated the OpenAPI JSON
+  Schema generator to Zod v4 internals, and ensured partial PUT/PATCH schemas do not reset omitted
+  fields to defaults.
+- **Transitive lockfile cleanup** — refreshed `bun.lock` and upgraded `node-cron` to v4 (dropping
+  `uuid@8.3.2`), clearing all critical and high transitive advisories from `bun audit`.
+
 ## [0.6.2] — 2026-12-01
 
 ### Added
