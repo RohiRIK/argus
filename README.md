@@ -10,10 +10,18 @@
 </p>
 
 <p align="center">
-  <img alt="Runtime" src="https://img.shields.io/badge/runtime-Bun%201.3-black" />
-  <img alt="Next.js" src="https://img.shields.io/badge/Next.js-16-black" />
-  <img alt="React" src="https://img.shields.io/badge/React-19-087ea4" />
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-3178c6" />
+  <img alt="Bun" src="https://img.shields.io/badge/Bun-1.3-000000?logo=bun&logoColor=white" />
+  <img alt="Next.js" src="https://img.shields.io/badge/Next.js-16.5-000000?logo=nextdotjs&logoColor=white" />
+  <img alt="React" src="https://img.shields.io/badge/React-19.3-087ea4?logo=react&logoColor=white" />
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-6.0%20strict-3178c6?logo=typescript&logoColor=white" />
+  <img alt="Tailwind CSS" src="https://img.shields.io/badge/Tailwind%20CSS-4.3-06b6d4?logo=tailwindcss&logoColor=white" />
+  <br/>
+  <img alt="SQLite" src="https://img.shields.io/badge/SQLite-WAL-003b57?logo=sqlite&logoColor=white" />
+  <img alt="Drizzle ORM" src="https://img.shields.io/badge/Drizzle%20ORM-0.45-c5f74f?logo=drizzle&logoColor=black" />
+  <img alt="Zod" src="https://img.shields.io/badge/Zod-4-3e67b1?logo=zod&logoColor=white" />
+  <img alt="Microsoft Graph" src="https://img.shields.io/badge/Microsoft%20Graph-API-0078d4" />
+  <img alt="Vercel AI SDK" src="https://img.shields.io/badge/AI%20SDK-7-000000?logo=vercel&logoColor=white" />
+  <img alt="Docker" src="https://img.shields.io/badge/Docker-ready-2496ed?logo=docker&logoColor=white" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-3b82f6" />
 </p>
 
