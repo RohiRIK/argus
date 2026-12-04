@@ -5,8 +5,8 @@
 - **Framework:** Next.js 16 (App Router, React 19) built with `--webpack` (not Turbopack)
 - **Language:** TypeScript 6.0 (`strict: true`, `@/*` → `src/*`)
 - **Database:** SQLite (WAL mode, FK enforcement) via `bun:sqlite` + Drizzle ORM 0.45 (`drizzle-kit` 0.31)
-- **Integrations & jobs:** `@microsoft/microsoft-graph-client`, `node-cron` + durable SQLite run queue (`run_queue` table, leases + retries) drained by a worker, Zod `^3.25.76`
-- **Styling:** Tailwind CSS 3.4 + HSL CSS variables (`Operator` theme, dark/light + 5 palettes); flat theme-aware SVGs in `src/components/icons.tsx` (no icon libraries)
+- **Integrations & jobs:** `@microsoft/microsoft-graph-client`, `node-cron` + durable SQLite run queue (`run_queue` table, leases + retries) drained by a worker, Zod `^4`
+- **Styling:** Tailwind CSS 4.3 (`@tailwindcss/postcss`) + HSL CSS variables (`Operator` theme, dark/light + 5 palettes); flat theme-aware SVGs in `src/components/icons.tsx` (no icon libraries)
 
 ## Build & Run
 - Dev (prod port): `bun run dev` (Next dev `--webpack`, `${PORT:-8100}`)
