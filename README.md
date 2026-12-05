@@ -29,7 +29,7 @@ Optional **AI investigations** look into the tenant read-only and propose fixes 
 It runs in Docker on your own infrastructure, behind its own sign-in.
 
 <p align="center">
-  <img src="docs/assets/argus-pipeline.png" alt="Argus execution pipeline: fetch, analyze, decide, render, deliver" width="760" />
+  <img src="docs/assets/argus-pipeline.png" alt="Argus execution pipeline: fetch, analyze, decide, render, deliver" width="100%" />
 </p>
 
 ## Quick start
