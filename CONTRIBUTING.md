@@ -36,5 +36,7 @@ Use fake Graph responses for automated tests. For changes to automations, show w
 - Call out migrations, new permissions, changes to data handling, or any effect on upgrade or rollback.
 - **`main` is the stable branch.** Maintainers promote tested changes from `dev` to `main` through a separate PR. Green checks on a `dev` PR don't replace the checks on the promotion PR.
 - Website-only changes (the public GitHub Pages site) go to the `website` branch, not `dev`.
+- Sign off every commit with `git commit -s`. It adds a `Signed-off-by` line confirming you wrote the change and can contribute it under the [Developer Certificate of Origin](https://developercertificate.org). A check on each pull request looks for it; to fix older commits, run `git rebase --signoff origin/dev` and force-push.
+- A maintainer (`@griffin31-public/argus`) reviews and approves every pull request before it merges.
 
 Contributions are made under the [MIT license](LICENSE).
