@@ -97,9 +97,21 @@ Details: [SECURITY.md](docs/01-Architecture/SECURITY.md).
 | [docs/INDEX.md](docs/INDEX.md) | Everything else |
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
 
+## Community
+
+- **Questions and ideas:** [GitHub Discussions](https://github.com/griffin31-public/argus/discussions)
+- **Bugs and new report requests:** [open an issue](https://github.com/griffin31-public/argus/issues)
+- **Website:** [argus.griffin31.com](https://argus.griffin31.com)
+
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, checks and how to open a pull request against `dev`.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, checks and how to open a pull request against `dev`. Every pull request is reviewed by a maintainer.
+
+### Contributors
+
+<a href="https://github.com/griffin31-public/argus/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=griffin31-public/argus" alt="Argus contributors" />
+</a>
 
 ## License
 
