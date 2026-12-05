@@ -46,6 +46,49 @@ const PRODUCT_ICON: Record<string, PluginIconKey> = {
 };
 export const COMMUNITY_PRODUCTS = Object.keys(PRODUCT_ICON) as [string, ...string[]];
 
+/**
+ * Which application permissions can read which Graph paths. A community report's
+ * `graph.path` must start with one of these prefixes and list at least one of the
+ * matching permissions, so a report can't claim one scope and call another API.
+ * New prefixes are added by a maintainer (keep the most specific prefix first).
+ */
+export const PATH_PERMISSIONS: ReadonlyArray<readonly [prefix: string, scopes: readonly string[]]> = [
+  ["/identityProtection/riskyServicePrincipals", ["IdentityRiskyServicePrincipal.Read.All"]],
+  ["/identityProtection/servicePrincipalRiskDetections", ["IdentityRiskyServicePrincipal.Read.All"]],
+  ["/identityProtection/riskyUsers", ["IdentityRiskyUser.Read.All"]],
+  ["/identityProtection/riskDetections", ["IdentityRiskEvent.Read.All"]],
+  ["/identity/conditionalAccess", ["Policy.Read.ConditionalAccess", "Policy.Read.All"]],
+  ["/reports/authenticationMethods", ["AuditLog.Read.All", "Reports.Read.All"]],
+  ["/reports", ["Reports.Read.All"]],
+  ["/auditLogs", ["AuditLog.Read.All"]],
+  ["/users", ["User.Read.All", "Directory.Read.All"]],
+  ["/groups", ["Group.Read.All", "Directory.Read.All"]],
+  ["/applications", ["Application.Read.All", "Directory.Read.All"]],
+  ["/servicePrincipals", ["Application.Read.All", "Directory.Read.All"]],
+  ["/devices", ["Device.Read.All", "Directory.Read.All"]],
+  ["/directoryRoles", ["RoleManagement.Read.Directory", "Directory.Read.All"]],
+  ["/roleManagement/directory", ["RoleManagement.Read.Directory", "Directory.Read.All"]],
+  ["/organization", ["Organization.Read.All", "Directory.Read.All"]],
+  ["/subscribedSkus", ["Organization.Read.All", "Directory.Read.All"]],
+  ["/domains", ["Domain.Read.All", "Directory.Read.All"]],
+  ["/deviceManagement/managedDevices", ["DeviceManagementManagedDevices.Read.All"]],
+  ["/security/alerts_v2", ["SecurityAlert.Read.All"]],
+  ["/security/secureScores", ["SecurityEvents.Read.All"]],
+];
+
+/** Errors when a report's Graph path and its listed permissions don't match. */
+export function checkPathPermissions(path: string, permissions: readonly string[]): string[] {
+  const hit = PATH_PERMISSIONS.find(([prefix]) => path === prefix || path.startsWith(`${prefix}/`) || path.startsWith(`${prefix}(`));
+  if (!hit) {
+    return [`graph.path "${path}" is not in the list of supported Graph paths yet — ask a maintainer to add it (src/plugins/community.ts, PATH_PERMISSIONS)`];
+  }
+  const [prefix, scopes] = hit;
+  if (!permissions.some((p) => scopes.includes(p))) {
+    return [`graph.path "${prefix}…" needs one of these permissions: ${scopes.join(", ")}`];
+  }
+  return [];
+}
+
 const GITHUB_HANDLE_RE = /^@[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const FIELD_RE = /^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/;
 
@@ -104,9 +147,19 @@ export const communityReportSchema = z
           .refine((v) => !v.includes("://") && !v.includes(".."), "external URLs and '..' are forbidden")
           .refine((v) => !v.includes("?"), "put query options in filter/select, not in path")
           .refine((v) => !v.startsWith("/beta/") && !v.startsWith("/v1.0/"), "set the version with `api`, not in path"),
-        filter: z.string().min(1).max(500).optional(),
+        filter: z
+          .string()
+          .min(1)
+          .max(500)
+          .refine((v) => !v.includes("://"), "filter can't contain a URL (\"://\"): Graph would read it as a link")
+          .optional(),
         select: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9]*$/)).min(1).max(20).optional(),
-        expand: z.string().min(1).max(200).optional(),
+        expand: z
+          .string()
+          .min(1)
+          .max(200)
+          .refine((v) => !v.includes("://"), "expand can't contain a URL")
+          .optional(),
         top: z.number().int().min(1).max(999).optional(),
       })
       .strict(),
@@ -340,13 +393,16 @@ export function loadCommunityReports(
       if (spec.id !== stem) errors.push(`file name must be ${spec.id}.yaml (matches id)`);
       for (const scope of spec.permissions) {
         if (!isAllowedReadOnlyPermission(scope, spec.id)) {
-          errors.push(`permission "${scope}" is not a read-only Graph scope`);
+          errors.push(
+            `permission "${scope}" is not allowed: use a read-only application permission name like User.Read.All (no Write/ReadWrite, no delegated-only names)`,
+          );
         } else if (!allowedScopes.has(scope)) {
           errors.push(
             `permission "${scope}" is not in the Reporting app's read list — use one the app already has, or ask a maintainer to add it`,
           );
         }
       }
+      errors.push(...checkPathPermissions(spec.graph.path, spec.permissions));
       if (spec.author === "@your-github-handle") errors.push("author: set your own GitHub handle");
       if (/\bTODO\b/.test(`${spec.title} ${spec.summary}`)) errors.push("title/summary still contain TODO");
       const keys = columnKeys(spec);

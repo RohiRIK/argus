@@ -104,7 +104,7 @@ describe("community YAML reports", () => {
       new Set(["User.ReadWrite.All"]),
       dirWith({ "test-report.yaml": yaml, "test-report.md": DOC }),
     );
-    expect(quarantined[0].errors.join(" ")).toContain("not a read-only Graph scope");
+    expect(quarantined[0].errors.join(" ")).toContain("is not allowed");
   });
 
   test("YAML can never define an automation", () => {
@@ -131,6 +131,29 @@ describe("community YAML reports", () => {
 
     const q2 = loadCommunityReports(READ_LIST, dirWith({ "other-name.yaml": baseYaml(), "other-name.md": DOC })).quarantined;
     expect(q2[0].errors.join(" ")).toContain("file name must be test-report.yaml");
+  });
+
+  test("the Graph path must match a listed permission", () => {
+    const wrongScope = baseYaml().replace("permissions: [User.Read.All]", "permissions: [AuditLog.Read.All]");
+    const q1 = loadCommunityReports(READ_LIST, dirWith({ "test-report.yaml": wrongScope, "test-report.md": DOC })).quarantined;
+    expect(q1[0].errors.join(" ")).toContain("needs one of these permissions: User.Read.All, Directory.Read.All");
+
+    const unknownPath = baseYaml().replace("path: /users", "path: /sites");
+    const q2 = loadCommunityReports(READ_LIST, dirWith({ "test-report.yaml": unknownPath, "test-report.md": DOC })).quarantined;
+    expect(q2[0].errors.join(" ")).toContain("not in the list of supported Graph paths");
+
+    const nested = baseYaml().replace("path: /users", "path: /auditLogs/signIns").replace("permissions: [User.Read.All]", "permissions: [AuditLog.Read.All]");
+    const ok = loadCommunityReports(READ_LIST, dirWith({ "test-report.yaml": nested, "test-report.md": DOC }));
+    expect(ok.quarantined).toEqual([]);
+  });
+
+  test("a URL inside a filter is rejected with a clear message", () => {
+    const yaml = baseYaml().replace(
+      'filter: "createdDateTime ge {{daysAgo:7}}"',
+      "filter: \"mail eq 'https://x.example'\"",
+    );
+    const { quarantined } = loadCommunityReports(READ_LIST, dirWith({ "test-report.yaml": yaml, "test-report.md": DOC }));
+    expect(quarantined[0].errors.join(" ")).toContain("filter can't contain a URL");
   });
 
   test("the shipped community reports are in the catalog", () => {

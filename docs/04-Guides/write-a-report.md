@@ -101,9 +101,9 @@ fixture:                               # a fake Graph response — made-up data 
 | `severity` | yes | `info`, `low`, `medium`, `high` or `critical`. |
 | `license` | yes | The Microsoft licence the tenant needs for this data, e.g. `Microsoft Entra ID P1`. |
 | `permissions` | yes | Graph application permissions. Each must already be in the Reporting app's read list (see below). |
-| `graph.path` | yes | Graph path, e.g. `/users`, `/groups`, `/auditLogs/signIns`. No query string. |
+| `graph.path` | yes | Graph path, e.g. `/users`, `/groups`, `/auditLogs/signIns`. No query string. It must be one of the supported paths, and `permissions` must include a permission that can read it (both listed in `PATH_PERMISSIONS` in `src/plugins/community.ts`). |
 | `graph.api` | no | `v1.0` (default) or `beta`. |
-| `graph.filter` | no | OData `$filter`. `{{daysAgo:N}}` becomes the date N days ago; `{{now}}` is now. |
+| `graph.filter` | no | OData `$filter`. `{{daysAgo:N}}` becomes the date N days ago; `{{now}}` is now. No URLs (`://`) inside a filter. |
 | `graph.select` | no | Fields to return. Keep it small. |
 | `graph.expand` | no | OData `$expand`, e.g. `manager($select=id,displayName)`. |
 | `graph.top` | no | Page size (Argus follows all pages). |
@@ -197,6 +197,8 @@ Rules (follow exactly):
 **Can a YAML report change something in my tenant?** No. The loader rejects any write permission, any permission the Reporting app doesn't already have, and any automation-like field. It only ever does a Graph GET.
 
 **My Graph query needs `ConsistencyLevel: eventual` / `$count` (advanced queries).** Not supported in YAML yet. Use a simpler `filter` plus `where`, or open a Report idea issue.
+
+**My Graph path isn't supported.** `report:test` says so. Open a **Report idea** issue, or add the path and its read permission to `PATH_PERMISSIONS` in your PR so a maintainer can review it.
 
 **My report needs logic YAML can't express (joins, scoring, several calls).** Write a TypeScript plugin instead: `bun run plugin:new <id>` (see the `argus-plugin` skill in `.claude/skills/`). Same contract, more power, more review.
 
