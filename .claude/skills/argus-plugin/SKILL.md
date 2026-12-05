@@ -58,5 +58,5 @@ Reports share one template (`reportType "*"`) and automation runs share one (`au
 ## Before you finish
 
 - `bun run typecheck && bun run lint && bun test tests/ && bun run plugin:validate`
-- Conventional Commit, e.g. `feat(plugins): add <id> automation`.
+- Conventional Commit, signed off for the DCO check: `git commit -s -m "feat(plugins): add <id> automation"`.
 - Never put tenant data, real UPNs or secrets in fixtures, tests or examples.
