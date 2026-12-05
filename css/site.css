@@ -345,3 +345,12 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; word-bre
 .hero .partner img[src$=".svg"] { width: auto; height: 22px; }
 .hero .hero-partners { flex-wrap: nowrap; gap: 14px; white-space: nowrap; }
 @media (max-width: 1100px) { .hero .hero-partners { gap: 10px; } .hero .partner { font-size: 16px; gap: 8px; } .hero .partner img[src$=".png"] { width: 26px; height: 26px; } .hero .partner img[src$=".svg"] { height: 18px; } }
+
+/* Contributors line + quiet "full picture" box (option B: hairline card) */
+.note.contributors { margin-top: 8px; }
+.section.slim { padding: 48px 0; }
+.fullpic { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 22px 28px; }
+.fullpic > div { flex: 1 1 32em; }
+.fullpic-title { font-size: 18px; margin-bottom: 6px; }
+.fullpic p { color: var(--muted); font-size: 15.5px; }
+.fullpic-link { white-space: nowrap; font-weight: 600; font-size: 15px; }
