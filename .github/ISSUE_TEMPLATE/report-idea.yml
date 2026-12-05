@@ -1,6 +1,6 @@
 name: Report idea
 description: Suggest a new report — or tell us you'd like to build one.
-labels: [report-idea]
+labels: ["report idea"]
 body:
   - type: markdown
     attributes:
