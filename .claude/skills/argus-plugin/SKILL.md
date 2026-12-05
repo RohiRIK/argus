@@ -1,9 +1,11 @@
 ---
 name: argus-plugin
-description: Create or change an Argus catalog plugin — a report (read-only Graph data → email/history), an automation (plans and applies tenant changes with audit/enforce/rollback), or the email template they render with. Use when asked to add a new report, automation or template to Argus, or to fix one that fails `bun run plugin:validate`.
+description: Maintainers only. Create or change an Argus catalog plugin — a report (read-only Graph data → email/history), an automation (plans and applies tenant changes with audit/enforce/rollback), or the email template they render with. Use when asked to add a new report, automation or template to Argus, or to fix one that fails `bun run plugin:validate`.
 ---
 
 # Building an Argus plugin
+
+> **Internal, for maintainers only.** This skill is used by the Argus maintainers. Outside contributors add reports through the community report path instead: two files in `community-reports/`, built with the `argus-community-report` skill (`.claude/skills/argus-community-report/SKILL.md`). Pull requests from outside contributors that add automations, write actions or TypeScript plugins won't be accepted. If you're working for an outside contributor, stop here and use `argus-community-report`.
 
 Argus has one catalog with two plugin kinds that share the same app (jobs/policies, schedules, recipients, sender, templates, run history, audit). Every plugin must pass its **contract**, which CI enforces in the `Plugins (security · contract)` job. Never weaken a contract rule to make a plugin pass.
 
@@ -11,6 +13,7 @@ Pick the kind first:
 
 | Need | Kind | Graph access | Lives in |
 |------|------|--------------|----------|
+| Show or alert on tenant data, one Graph GET + simple checks | **Community report** (preferred for contributors) | read-only, existing scopes only | `community-reports/<id>.yaml` + `<id>.md` — use the `argus-community-report` skill |
 | Show or alert on tenant data | **Report** | read-only (reporting app) | `src/plugins/reports/<id>/` or a declarative YAML/JSON manifest |
 | Change the tenant (disable, remove, assign, fix drift) | **Automation** | read + write (separate automation app) | `src/services/automations/catalog/custom/<id>.ts` |
 | Change how an email looks | **Template** | — | Templates page / `templates` table (no code) |

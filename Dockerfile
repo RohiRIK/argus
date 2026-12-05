@@ -53,6 +53,7 @@ COPY --from=build /app/.next ./.next
 COPY tsconfig.json next.config.mjs ./
 COPY drizzle ./drizzle
 COPY examples ./examples
+COPY community-reports ./community-reports
 COPY scripts ./scripts
 COPY src ./src
 

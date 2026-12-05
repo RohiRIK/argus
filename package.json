@@ -24,6 +24,8 @@
     "plugin:check": "bun run scripts/generate-plugin-registry.ts --check",
     "plugin:validate": "bun run scripts/validate-plugins.ts",
     "plugin:new": "bun run scripts/new-plugin.ts",
+    "report:new": "bun run scripts/report-new.ts",
+    "report:test": "bun run scripts/report-test.ts",
     "auth:access-key": "bun run scripts/access-key.ts",
     "auth:reset-password": "bun run scripts/reset-password.ts",
     "auth:setup-code": "bun run scripts/setup-code.ts",

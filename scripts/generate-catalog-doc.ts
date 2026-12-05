@@ -5,7 +5,7 @@ import type { ReportCategory, ReportDefinition } from "@/services/reports/types"
 /**
  * Render the generated reference section of docs/04-Guides/report-catalog.md
  * (report id / name / category / data source / required Graph permissions)
- * from the contract-tested runtime registry. Only the region between the
+ * from the contract-tested runtime registry, plus the community YAML reports. Only the region between the
  * BEGIN/END markers is rewritten; the hand-written review tables stay intact.
  *
  *   bun run docs:catalog          # rewrite the generated section
@@ -26,7 +26,10 @@ const CATEGORY_LABEL: Record<ReportCategory, string> = {
 
 const cell = (v: string) => v.replace(/\|/g, "\\|");
 
-export function renderCatalogSection(reports: ReportDefinition<object>[]): string {
+export function renderCatalogSection(
+  reports: ReportDefinition<object>[],
+  community: ReportDefinition<object>[] = [],
+): string {
   const lines: string[] = [
     BEGIN_MARKER,
     "<!-- Do not edit by hand: regenerate with `bun run docs:catalog`. -->",
@@ -48,6 +51,25 @@ export function renderCatalogSection(reports: ReportDefinition<object>[]): strin
       const perms = r.requiredPermissions.map((p) => `\`${cell(p)}\``).join(", ") || "—";
       lines.push(
         `| ${cell(r.name)} | \`${r.id}\` | ${r.dataSource ?? "—"} | ${r.maturity ?? "stable"} | ${perms} |`,
+      );
+    }
+    lines.push("");
+  }
+
+  if (community.length > 0) {
+    lines.push(
+      `### Community reports (${community.length})`,
+      "",
+      "Read-only YAML reports from \`community-reports/\` (see [write-a-report.md](write-a-report.md)).",
+      "",
+      "| Report | id | Product | Severity | Author | Required Graph permissions |",
+      "|---|---|---|---|---|---|",
+    );
+    for (const r of community) {
+      const perms = r.requiredPermissions.map((p) => `\`${cell(p)}\``).join(", ") || "—";
+      const name = r.docsPath ? `[${cell(r.name)}](../../${r.docsPath})` : cell(r.name);
+      lines.push(
+        `| ${name} | \`${r.id}\` | ${cell(r.service ?? "—")} | ${r.severity ?? "—"} | ${cell(r.author ?? "—")} | ${perms} |`,
       );
     }
     lines.push("");
@@ -82,11 +104,13 @@ async function main() {
   // Exclude per-deployment declarative plugins so the doc is deterministic.
   process.env.ARGUS_PLUGINS_DIR = join(process.cwd(), ".no-runtime-plugins");
   const { listReports } = await import("@/services/reports/registry");
-  const reports = listReports().filter((r) => r.source === "builtin");
+  const all = listReports();
+  const reports = all.filter((r) => r.source === "builtin");
+  const community = all.filter((r) => r.source === "community");
 
   const checkOnly = process.argv.includes("--check");
   const current = existsSync(DOC_PATH) ? readFileSync(DOC_PATH, "utf8") : "";
-  const next = applyCatalogSection(current, renderCatalogSection(reports));
+  const next = applyCatalogSection(current, renderCatalogSection(reports, community));
 
   if (checkOnly) {
     if (next !== current) {

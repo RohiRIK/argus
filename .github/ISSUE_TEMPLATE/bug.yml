@@ -1,0 +1,48 @@
+name: Bug report
+description: Something in Argus doesn't work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping. Please replace tenant IDs, emails, device names and any customer data with placeholders before posting.
+  - type: input
+    id: version
+    attributes:
+      label: Argus version
+      description: Shown at the bottom of the sidebar, or `docker inspect` the image tag.
+      placeholder: "0.6.3"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How did you install Argus?
+      options: [Docker (install.sh), Docker Compose (manual), From source (bun), Other]
+    validations:
+      required: true
+  - type: input
+    id: report
+    attributes:
+      label: Report or automation involved (if any)
+      placeholder: "e.g. inactive-guest-users"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to …
+        2. Click …
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots (with data removed)
+      render: text

@@ -1,0 +1,38 @@
+name: Report idea
+description: Suggest a new report — or tell us you'd like to build one.
+labels: ["report idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        New reports are two small files (YAML + Markdown). Guide: [Write your first report in 15 minutes](https://github.com/griffin31-public/argus/blob/dev/docs/04-Guides/write-a-report.md).
+  - type: textarea
+    id: finds
+    attributes:
+      label: What should the report find?
+      placeholder: "e.g. App registrations whose owners are all disabled users"
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why does it matter to an admin?
+    validations:
+      required: true
+  - type: dropdown
+    id: product
+    attributes:
+      label: Product
+      options: [Entra ID, Conditional Access, Exchange Online, SharePoint, OneDrive, Teams, Intune, Defender, Purview, Licensing, Groups, Microsoft 365]
+  - type: input
+    id: graph
+    attributes:
+      label: Graph endpoint and permission (if you know them)
+      placeholder: "GET /applications?$expand=owners — Application.Read.All"
+  - type: dropdown
+    id: build
+    attributes:
+      label: Do you want to build it?
+      options: ["Yes, I'll open a pull request", "Maybe, with some help", "No, just the idea"]
+    validations:
+      required: true

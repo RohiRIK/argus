@@ -16,6 +16,7 @@ This index lists only what ships on GitHub.
 | [Architecture](./01-Architecture/ARCHITECTURE.md) | System overview — how it all fits together |
 | [Setup Guide](./04-Guides/SETUP.md) | First-time setup — get Argus running |
 | [Report catalog](./04-Guides/report-catalog.md) | Built-in reports and live-review status |
+| [Write a report](./04-Guides/write-a-report.md) | Your first community report in 15 minutes (YAML + Markdown) |
 | [Automations](./04-Guides/automations.md) | Automation catalog and safe rollout |
 | [AI investigations](./04-Guides/ai-investigations.md) | Read-only AI agents that investigate the tenant |
 

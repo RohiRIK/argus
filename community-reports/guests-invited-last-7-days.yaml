@@ -1,0 +1,61 @@
+# Community report — see docs/04-Guides/write-a-report.md
+id: guests-invited-last-7-days
+version: 1.0.0
+title: Guests invited in the last 7 days
+summary: Lists guest accounts created in the last 7 days, so someone confirms each new outside user is expected.
+author: "@argus-maintainers"
+product: Entra ID
+category: identity
+severity: medium
+license: Microsoft Entra ID Free
+permissions:
+  - User.Read.All
+schedule: weekly
+tags: [guests, external-access]
+
+graph:
+  path: /users
+  filter: "userType eq 'Guest' and createdDateTime ge {{daysAgo:7}}"
+  select: [id, displayName, mail, createdDateTime, externalUserState, creationType]
+
+# Re-checked locally too, so the fixture below proves the 7-day rule.
+where:
+  - field: createdDateTime
+    withinDays: 7
+
+columns:
+  - field: displayName
+    label: Guest
+  - mail
+  - field: createdDateTime
+    label: Invited
+  - field: externalUserState
+    label: Invitation state
+  - id
+rowKey: id
+
+rule:
+  when: new_items
+
+# Fake Graph response for `bun run report:test` and plugin:validate.
+# {{daysAgo:N}} becomes a real date when the test runs.
+fixture:
+  value:
+    - id: 0b7e5d1a-0000-4000-8000-000000000001
+      displayName: Dana Contractor
+      mail: dana@partner.example
+      createdDateTime: "{{daysAgo:1}}"
+      externalUserState: PendingAcceptance
+      creationType: Invitation
+    - id: 0b7e5d1a-0000-4000-8000-000000000002
+      displayName: Lee Auditor
+      mail: lee@audit-firm.example
+      createdDateTime: "{{daysAgo:4}}"
+      externalUserState: Accepted
+      creationType: Invitation
+    - id: 0b7e5d1a-0000-4000-8000-000000000003
+      displayName: Old Guest
+      mail: old@vendor.example
+      createdDateTime: "{{daysAgo:40}}"
+      externalUserState: Accepted
+      creationType: Invitation
