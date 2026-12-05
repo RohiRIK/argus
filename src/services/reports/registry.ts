@@ -54,7 +54,7 @@ function buildCatalog(): LoadedCatalog {
     if (reports.has(decl.id)) {
       quarantined.push({
         id: decl.id,
-        errors: [`Declarative plugin id "${decl.id}" collides with a built-in report`],
+        errors: [`Declarative plugin id "${decl.id}" collides with a built-in or community report — rename the plugin`],
       });
       continue;
     }

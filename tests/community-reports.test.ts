@@ -156,6 +156,18 @@ describe("community YAML reports", () => {
     expect(quarantined[0].errors.join(" ")).toContain("filter can't contain a URL");
   });
 
+  test("path tricks, query injection and a bad rowKey are rejected", () => {
+    const load = (yaml: string) =>
+      loadCommunityReports(READ_LIST, dirWith({ "test-report.yaml": yaml, "test-report.md": DOC })).quarantined[0]?.errors.join(" ") ?? "";
+    expect(load(baseYaml().replace("path: /users", "path: /users/%2e%2e/security/incidents"))).toContain("no %-encoding");
+    expect(load(baseYaml().replace("path: /users", "path: /users/./x"))).toContain("no . or .. segments");
+    expect(
+      load(baseYaml().replace('filter: "createdDateTime ge {{daysAgo:7}}"', 'filter: "true&$search=x"')),
+    ).toContain("can't contain & # or ?");
+    expect(load(baseYaml().replace("rowKey: id", "rowKey: mail"))).toContain("rowKey must be one of the columns");
+    expect(load(baseYaml().replace("rowKey: id\n", "") + "rule:\n  when: new_items\n")).toContain("needs a rowKey");
+  });
+
   test("the shipped community reports are in the catalog", () => {
     for (const id of ["guests-invited-last-7-days", "users-without-manager"]) {
       expect(getReport(id)?.source).toBe("community");

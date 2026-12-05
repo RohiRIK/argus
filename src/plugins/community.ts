@@ -146,12 +146,17 @@ export const communityReportSchema = z
           .refine((v) => v.startsWith("/"), "path must start with '/', e.g. /users")
           .refine((v) => !v.includes("://") && !v.includes(".."), "external URLs and '..' are forbidden")
           .refine((v) => !v.includes("?"), "put query options in filter/select, not in path")
-          .refine((v) => !v.startsWith("/beta/") && !v.startsWith("/v1.0/"), "set the version with `api`, not in path"),
+          .refine((v) => !v.startsWith("/beta/") && !v.startsWith("/v1.0/"), "set the version with `api`, not in path")
+          .refine(
+            (v) => /^\/[A-Za-z0-9_/()'=,.$-]+$/.test(v) && !v.split("/").some((seg) => seg === "." || seg === ".."),
+            "path may only use letters, digits and / ( ) ' = , . $ - _ (no %-encoding, no . or .. segments)",
+          ),
         filter: z
           .string()
           .min(1)
           .max(500)
           .refine((v) => !v.includes("://"), "filter can't contain a URL (\"://\"): Graph would read it as a link")
+          .refine((v) => !/[&#?]/.test(v), "filter can't contain & # or ? (they would add or cut query options)")
           .optional(),
         select: z.array(z.string().regex(/^[A-Za-z][A-Za-z0-9]*$/)).min(1).max(20).optional(),
         expand: z
@@ -159,6 +164,7 @@ export const communityReportSchema = z
           .min(1)
           .max(200)
           .refine((v) => !v.includes("://"), "expand can't contain a URL")
+          .refine((v) => !/[&#?]/.test(v), "expand can't contain & # or ?")
           .optional(),
         top: z.number().int().min(1).max(999).optional(),
       })
@@ -182,7 +188,16 @@ export const communityReportSchema = z
       })
       .strict(),
   })
-  .strict();
+  .strict()
+  .superRefine((spec, ctx) => {
+    const fields = spec.columns.map((c) => (typeof c === "string" ? c : c.field));
+    if (spec.rowKey && !fields.includes(spec.rowKey)) {
+      ctx.addIssue({ code: "custom", path: ["rowKey"], message: "rowKey must be one of the columns' fields" });
+    }
+    if (spec.rule.when === "new_items" && !spec.rowKey) {
+      ctx.addIssue({ code: "custom", path: ["rowKey"], message: "rule `new_items` needs a rowKey (usually id) to tell rows apart" });
+    }
+  });
 
 export type CommunityReportSpec = z.infer<typeof communityReportSchema>;
 

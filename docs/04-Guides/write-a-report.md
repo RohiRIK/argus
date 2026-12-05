@@ -103,13 +103,13 @@ fixture:                               # a fake Graph response — made-up data 
 | `permissions` | yes | Graph application permissions. Each must already be in the Reporting app's read list (see below). |
 | `graph.path` | yes | Graph path, e.g. `/users`, `/groups`, `/auditLogs/signIns`. No query string. It must be one of the supported paths, and `permissions` must include a permission that can read it (both listed in `PATH_PERMISSIONS` in `src/plugins/community.ts`). |
 | `graph.api` | no | `v1.0` (default) or `beta`. |
-| `graph.filter` | no | OData `$filter`. `{{daysAgo:N}}` becomes the date N days ago; `{{now}}` is now. No URLs (`://`) inside a filter. |
+| `graph.filter` | no | OData `$filter`. `{{daysAgo:N}}` becomes the date N days ago; `{{now}}` is now. No URLs (`://`) and no `&`, `#` or `?`. |
 | `graph.select` | no | Fields to return. Keep it small. |
-| `graph.expand` | no | OData `$expand`, e.g. `manager($select=id,displayName)`. |
+| `graph.expand` | no | OData `$expand`, e.g. `manager($select=id,displayName)`. Expanded data still needs a permission the app has; maintainers check this in review. |
 | `graph.top` | no | Page size (Argus follows all pages). |
 | `where` | no | Up to 5 checks Argus applies to each row: `equals`, `notEquals`, `isEmpty`, `notEmpty`, `withinDays`, `olderThanDays`. Use it when Graph can't filter something, e.g. "no manager". |
 | `columns` | yes | 1–10 columns. A field name (`mail`, `manager.displayName`) or `{ field, label }`. |
-| `rowKey` | no | A field that identifies a row across runs (usually `id`). Enables "new items" alerts. |
+| `rowKey` | no | One of the column fields that identifies a row across runs (usually `id`). Required with `rule.when: new_items`. |
 | `rule.when` | no | Default alert rule when an admin enables the report: `always`, `count_gt` (with `threshold`), `count_changed`, `new_items`. Default: `count_gt` 0. |
 | `schedule` | no | `hourly`, `daily` or `weekly` (default). |
 | `tags` | no | Up to 8 search tags. |
