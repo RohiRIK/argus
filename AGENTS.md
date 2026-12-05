@@ -55,6 +55,11 @@ drizzle/           # generated SQLite migrations (0000–0030)
 | Run queue & worker | `src/services/run-queue.ts`, `worker.ts`, `scripts/worker.ts` | durable `run_queue`, leases, `ARGUS_PROCESS_ROLE` web/worker/all |
 | Tests & E2E | `tests/`, `e2e/` | `bun test tests/`, `bun run e2e:app` |
 
+## Contributor vs maintainer work
+
+- **Outside contributors** add only community reports: `community-reports/<id>.yaml` + `<id>.md`, read-only, built with `bun run report:new <id>` and checked with `bun run report:test <id>` and `bun run plugin:validate`. Agents follow `.claude/skills/argus-community-report/SKILL.md`.
+- **Maintainers only:** TypeScript plugins, automations, templates and anything that changes a tenant (`bun run plugin:new`, `.claude/skills/argus-plugin/SKILL.md`). PRs from outside contributors that add automations or write actions aren't accepted.
+
 ## Conventions & Anti-Patterns
 
 - **Imports:** `@/` path alias maps to `src/`; never use `as any` or `@ts-ignore`.

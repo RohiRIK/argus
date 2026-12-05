@@ -16,3 +16,5 @@ bun run report:new my-report-id   # create both files from the template
 bun run report:test my-report-id  # render the email from the fake response (no tenant needed)
 bun run plugin:validate           # the same checks CI runs
 ```
+
+Using a coding agent? Point it at [`.claude/skills/argus-community-report`](../.claude/skills/argus-community-report/SKILL.md).

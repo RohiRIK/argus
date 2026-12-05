@@ -12,7 +12,11 @@ bun run report:test my-report-id   # render the email from a fake Graph response
 bun run plugin:validate            # the checks CI runs
 ```
 
-Start with [Write your first report in 15 minutes](docs/04-Guides/write-a-report.md). It includes a ready prompt for AI coding assistants. Community reports are read-only and can only use permissions Argus already has. Not sure where to start? Open a **Report idea** issue.
+Start with [Write your first report in 15 minutes](docs/04-Guides/write-a-report.md). If you use a coding agent that loads skills (Claude Code and others), point it at [`.claude/skills/argus-community-report`](.claude/skills/argus-community-report/SKILL.md): it walks the agent from your idea to a passing `report:test`. The guide also has a ready prompt for any AI assistant. Community reports are read-only and can only use permissions Argus already has. Not sure where to start? Open a **Report idea** issue.
+
+## What we don't accept from outside contributors
+
+Automations, write actions (anything that changes a tenant), new Graph write permissions and TypeScript catalog plugins are built by the maintainers only. Pull requests from outside contributors that add them won't be accepted, however small. If you have an idea for one, open a **Report idea** issue and describe it. The `argus-plugin` skill in `.claude/skills/` is the maintainers' internal tool for this work; it isn't a contributor path.
 
 ## Report a bug or suggest a change
 
@@ -40,7 +44,7 @@ bun test tests/
 
 For UI or workflow changes, run `bun run e2e:app` after installing Playwright Chromium with `bunx playwright install chromium`. For catalog or plugin changes, run `bun run plugin:validate` and `bun run docs:catalog:check`. For a community report, also run `bun run report:test <id>`.
 
-Use fake Graph responses for automated tests. For changes to automations, show what happens in Audit mode and cover the relevant permission, Enforce, and rollback behavior. Call out any live validation you didn't perform rather than testing against a production tenant.
+Use fake Graph responses for automated tests. Call out any live validation you didn't perform rather than testing against a production tenant.
 
 ## Open a pull request
 
