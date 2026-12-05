@@ -1,4 +1,5 @@
 import type { GraphTransport } from "@/services/graph/client";
+import type { ConditionalRules } from "@/db/schema";
 
 export type ReportCategory = "identity" | "security" | "infrastructure" | "custom";
 export type RecommendedSchedule = "hourly" | "daily" | "weekly";
@@ -38,12 +39,20 @@ export interface ReportDefinition<Row = Record<string, unknown>> {
   recommendedSchedule?: RecommendedSchedule;
   recommendedGroup?: string;
   usageConcealmentNote?: boolean;
-  source?: "builtin" | "declarative";
+  source?: "builtin" | "declarative" | "community";
   service?: string;
   icon?: PluginIconKey;
   dataSource?: PluginDataSource;
   metrics?: string[];
   author?: string;
+  /** Community reports: how serious a finding is (info → critical). */
+  severity?: "info" | "low" | "medium" | "high" | "critical";
+  /** Community reports: the Microsoft licence the tenant needs for this data. */
+  license?: string;
+  /** Community reports: repo path of the companion doc (what it finds, why, how to fix). */
+  docsPath?: string;
+  /** Default send rule applied when the report is enabled from the catalog. */
+  recommendedRule?: ConditionalRules;
   /** Fetch the raw rows via the injected transport. */
   fetch(transport: GraphTransport, params: Record<string, unknown>): Promise<Row[]>;
   /** Derive template variables from the fetched rows. */

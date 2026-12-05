@@ -51,7 +51,7 @@ export type CatalogReportInput = {
   recommendedSchedule?: "hourly" | "daily" | "weekly";
   recommendedGroup?: string;
   usageConcealmentNote?: boolean;
-  source?: "builtin" | "declarative";
+  source?: "builtin" | "declarative" | "community";
   service?: string;
   icon?: PluginIconKey;
   dataSource?: PluginDataSource;

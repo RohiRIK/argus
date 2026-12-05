@@ -1,0 +1,58 @@
+# Community report — see docs/04-Guides/write-a-report.md
+id: users-without-manager
+version: 1.0.0
+title: Users without a manager
+summary: Lists enabled member accounts that have no manager set, which breaks approvals, access reviews and offboarding flows.
+author: "@argus-maintainers"
+product: Entra ID
+category: identity
+severity: low
+license: Microsoft Entra ID Free
+permissions:
+  - User.Read.All
+schedule: weekly
+tags: [hygiene, lifecycle]
+
+graph:
+  path: /users
+  filter: "accountEnabled eq true and userType eq 'Member'"
+  select: [id, displayName, userPrincipalName, department, jobTitle]
+  expand: manager($select=id,displayName)
+
+# Graph cannot filter on "no manager", so keep only rows where manager is empty.
+where:
+  - field: manager
+    isEmpty: true
+
+columns:
+  - field: displayName
+    label: User
+  - userPrincipalName
+  - department
+  - jobTitle
+  - id
+rowKey: id
+
+rule:
+  when: count_changed
+
+fixture:
+  value:
+    - id: 5a1c2e3f-0000-4000-8000-000000000001
+      displayName: Avery Analyst
+      userPrincipalName: avery@contoso.example
+      department: Finance
+      jobTitle: Analyst
+    - id: 5a1c2e3f-0000-4000-8000-000000000002
+      displayName: Sam Engineer
+      userPrincipalName: sam@contoso.example
+      department: R&D
+      jobTitle: Engineer
+      manager:
+        id: 5a1c2e3f-0000-4000-8000-0000000000aa
+        displayName: Morgan Lead
+    - id: 5a1c2e3f-0000-4000-8000-000000000003
+      displayName: Riley Sales
+      userPrincipalName: riley@contoso.example
+      department: Sales
+      jobTitle: null

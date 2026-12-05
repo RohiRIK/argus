@@ -39,7 +39,7 @@ jobs:
         run: bun run docs:catalog:check
 
       - name: Run universal plugin contract tests (reports, automations, templates)
-        run: bun test tests/plugin-contract.test.ts tests/automation-contract.test.ts tests/template-contract.test.ts
+        run: bun test tests/plugin-contract.test.ts tests/automation-contract.test.ts tests/template-contract.test.ts tests/community-reports.test.ts
 
   quality:
     name: Quality (typecheck · lint · test · build)

@@ -4,7 +4,8 @@ import type { GraphTransport } from "@/services/graph/client";
 import type { ReportDefinition, ReportPlugin } from "./types";
 import { scanPluginSource, validatePlugin } from "@/plugins/security";
 import { loadDeclarativePlugins, type DeclarativePluginEntry } from "@/plugins/declarative";
-import { getDeclarativeEntry, getQuarantinedPlugins, listReports } from "./registry";
+import { materializeFixture, type CommunityReportEntry } from "@/plugins/community";
+import { getCommunityEntry, getDeclarativeEntry, getQuarantinedPlugins, listReports } from "./registry";
 
 /**
  * Shared report-plugin contract (`argus.report/v1`).
@@ -32,7 +33,7 @@ export interface PluginFixture {
   csvRows?: Record<string, string>[];
 }
 
-export type PluginSource = "builtin" | "declarative";
+export type PluginSource = "builtin" | "declarative" | "community";
 
 export interface PluginContractTarget {
   /** Human label used as the error prefix (folder name or manifest file). */
@@ -166,6 +167,8 @@ export async function checkPluginContract(target: PluginContractTarget): Promise
     result.errors.push(
       target.source === "builtin"
         ? "missing fixtures.json"
+        : target.source === "community"
+        ? "missing `fixture` (a fake Graph response)"
         : "missing inline `fixtures` block (declarative plugins need a fixture for contract parity)",
     );
     return result;
@@ -293,6 +296,17 @@ export function declarativeTarget(entry: DeclarativePluginEntry): PluginContract
   };
 }
 
+/** Contract target for a community YAML report (its fake Graph response is the fixture). */
+export function communityTarget(entry: CommunityReportEntry): PluginContractTarget {
+  return {
+    label: `community-reports/${entry.spec.id}.yaml`,
+    source: "community",
+    plugin: entry.plugin,
+    fixture: { rows: materializeFixture(entry.spec) },
+    declaredColumns: entry.columns,
+  };
+}
+
 /**
  * Contract targets for every report the runtime registry exposes (built-in AND
  * declarative), plus registry quarantine entries reported as errors.
@@ -305,6 +319,15 @@ export function collectRegistryTargets(builtinDir = BUILTIN_PLUGINS_DIR): {
   const errors = getQuarantinedPlugins().map((q) => `${q.file ?? q.id}: quarantined (${q.errors.join("; ")})`);
 
   for (const report of listReports() as ReportDefinition<object>[]) {
+    if (report.source === "community") {
+      const entry = getCommunityEntry(report.id);
+      if (!entry) {
+        errors.push(`${report.id}: community report has no loaded spec`);
+        continue;
+      }
+      targets.push(communityTarget(entry));
+      continue;
+    }
     if (report.source === "declarative") {
       const entry = getDeclarativeEntry(report.id);
       if (!entry) {
