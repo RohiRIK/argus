@@ -324,10 +324,8 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; word-bre
 /* Footer partners */
 .partners { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 18px; padding: 6px 0 18px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
 .hero-grid { row-gap: 0; }
-.hero-actions, .hero-partners { align-self: start; }
-.hero .hero-partners { margin: 32px 0 0; padding: 0; border: 0; min-height: 52px; }
+.hero-actions { align-self: start; }
 @media (min-width: 1100px) { .trust { flex-wrap: nowrap; white-space: nowrap; gap: 8px 18px; } }
-@media (max-width: 860px) { .hero .hero-partners { display: none; } }
 
 /* Bring your own model */
 .byom { margin-top: 48px; padding-top: 32px; border-top: 1px solid var(--line); text-align: center; }
@@ -335,7 +333,6 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; word-bre
 .byom-list { list-style: none; padding: 0; margin: 16px 0 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .byom-list li { padding: 6px 14px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--panel); color: var(--bone); font-size: 14px; }
 .byom-note { margin-top: 14px; color: var(--muted); font-size: 14px; }
-.hero .hero-partners { flex-wrap: nowrap; gap: 14px; white-space: nowrap; }
 
 /* Contributors line + quiet "full picture" box (option B: hairline card) */
 .note.contributors { margin-top: 8px; }
@@ -353,3 +350,8 @@ pre code { background: none; border: 0; padding: 0; font-size: inherit; word-bre
 .built-by-mark img { width: 16px; height: 16px; filter: brightness(0) invert(1); opacity: .9; }
 .built-by-text { display: flex; align-items: center; gap: 6px; padding: 0 14px 0 11px; white-space: nowrap; }
 .built-by-text strong { color: var(--bone); font-weight: 600; }
+.built-by-sm { height: 26px; font-size: 12px; }
+.hero-actions .built-by-sm { margin-top: 20px; }
+.built-by-sm .built-by-mark { padding: 0 8px 0 10px; }
+.built-by-sm .built-by-mark img { width: 14px; height: 14px; }
+.built-by-sm .built-by-text { gap: 5px; padding: 0 12px 0 9px; }
