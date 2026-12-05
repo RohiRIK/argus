@@ -46,7 +46,7 @@ All notable changes to Argus are documented here. Format follows
 - **Repository moved to `griffin31-public/argus`** — container images now publish to
   `ghcr.io/griffin31-public/argus`; update `image:` lines and `docker pull` commands that
   still name `ghcr.io/rohirik/argus`. Docs, Compose files and links follow the new location.
-- **Sponsor** — the README now credits Oncloud as the project's sponsor.
+- **Sponsor** — the README now credits the project's sponsor.
 
 ### Fixed
 - **Host commands on the sign-in page name the real container** — the reset-password hint,
