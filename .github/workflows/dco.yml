@@ -1,0 +1,48 @@
+name: DCO
+
+# Developer Certificate of Origin: every commit in a pull request to `dev` must
+# carry a "Signed-off-by: Name <email>" line (`git commit -s`). See
+# https://developercertificate.org and CONTRIBUTING.md.
+
+on:
+  pull_request:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+jobs:
+  dco:
+    name: DCO sign-off
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check Signed-off-by on every commit
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          missing=0
+          for sha in $(git rev-list --no-merges "$BASE..$HEAD"); do
+            author_email=$(git log -1 --format='%ae' "$sha")
+            case "$author_email" in
+              *"[bot]@users.noreply.github.com") continue ;;
+            esac
+            if ! git log -1 --format='%B' "$sha" | grep -qiE '^Signed-off-by: .+ <.+>'; then
+              echo "::error::Commit $(git log -1 --format='%h %s' "$sha") has no Signed-off-by line"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo ""
+            echo "Add a sign-off to each commit, then force-push your branch:"
+            echo "  git rebase --signoff origin/dev"
+            echo "  git push --force-with-lease"
+            echo "Future commits: git commit -s"
+            exit 1
+          fi
+          echo "All commits are signed off."

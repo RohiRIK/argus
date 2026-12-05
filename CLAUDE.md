@@ -5,8 +5,8 @@
 - **Framework:** Next.js 16 (App Router, React 19) built with `--webpack` (not Turbopack)
 - **Language:** TypeScript 6.0 (`strict: true`, `@/*` → `src/*`)
 - **Database:** SQLite (WAL mode, FK enforcement) via `bun:sqlite` + Drizzle ORM 0.45 (`drizzle-kit` 0.31)
-- **Integrations & jobs:** `@microsoft/microsoft-graph-client`, `node-cron` + durable SQLite run queue (`run_queue` table, leases + retries) drained by a worker, Zod `^3.25.76`
-- **Styling:** Tailwind CSS 3.4 + HSL CSS variables (`Operator` theme, dark/light + 5 palettes); flat theme-aware SVGs in `src/components/icons.tsx` (no icon libraries)
+- **Integrations & jobs:** `@microsoft/microsoft-graph-client`, `node-cron` + durable SQLite run queue (`run_queue` table, leases + retries) drained by a worker, Zod `^4`
+- **Styling:** Tailwind CSS 4.3 (`@tailwindcss/postcss`) + HSL CSS variables (`Operator` theme, dark/light + 5 palettes); flat theme-aware SVGs in `src/components/icons.tsx` (no icon libraries)
 
 ## Build & Run
 - Dev (prod port): `bun run dev` (Next dev `--webpack`, `${PORT:-8100}`)
@@ -51,7 +51,7 @@
 
 ## Branching & DevOps
 - **Two-branch flow (`dev` → `main`):** feature/fix branches merge into `dev` via PR; `dev` promotes to `main` via PR once CI is green (enforced by GitHub rulesets `protect-main` and `protect-dev`).
-- **Commits & PRs:** Write short, plain-English commit messages and PR descriptions for humans — explain *what* changed and *why*, avoid robotic filler or overly verbose bullet lists, and keep subject lines concise (`type(scope): summary`).
+- **Commits & PRs:** Write short, plain-English commit messages and PR descriptions for humans — explain *what* changed and *why*, avoid robotic filler or overly verbose bullet lists, and keep subject lines concise (`type(scope): summary`). Sign off every commit with `git commit -s` (PRs to `dev` run a DCO check).
 - **Dependencies (stable only):** Never upgrade to non-stable, pre-release (`alpha`/`beta`/`rc`/`canary`), or toolchain-incompatible major versions (e.g., stay within `eslint-config-next` / `typescript-eslint` peer ranges; prefer LTS/stable releases only).
 - **Isolated local dev:** `bun run dev:isolated` (or `./install.sh dev`) runs on port `8101` with `ARGUS_ENV=dev` and `./data/argus-dev.db` side-by-side with prod on `8100`.
 - **Isolated containers:** `docker compose up -d` (prod, port `8100`, volume `argus-data`) vs `docker compose -f docker-compose.dev.yml up -d` (dev, port `8101`, volume `argus-dev-data`).
