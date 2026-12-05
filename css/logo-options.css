@@ -1,0 +1,29 @@
+/* TEMPORARY: logo options preview page. Delete with logo-options.html before merge. */
+.opt { border-top: 1px solid var(--line); padding: 56px 0; }
+.opt-tag { font-family: var(--mono); color: var(--blue); font-size: 13px; margin-bottom: 8px; }
+.opt h2 { font-size: 22px; margin-bottom: 6px; }
+.opt .why { color: var(--muted); font-size: 15px; margin-bottom: 28px; max-width: 46em; }
+.stage { border: 1px dashed var(--line-2); border-radius: var(--radius); padding: 28px; display: grid; gap: 28px; }
+.stage-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .12em; margin-bottom: 10px; }
+.foot-demo { border-top: 1px solid var(--line); padding-top: 18px; display: flex; justify-content: center; }
+.mark-white { filter: brightness(0) invert(1); }
+
+/* A: quiet line, mark + name */
+.oa { display: inline-flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; text-decoration: none; }
+.oa .lbl { text-transform: uppercase; letter-spacing: .12em; font-size: 11.5px; }
+.oa .div { width: 1px; height: 16px; background: var(--line-2); }
+.oa img { width: 20px; height: 20px; opacity: .7; transition: opacity .15s; }
+.oa .name { color: var(--bone); opacity: .7; font-weight: 600; font-size: 15px; letter-spacing: -.01em; transition: opacity .15s; }
+.oa:hover img, .oa:hover .name { opacity: 1; }
+
+/* B: small hairline badge */
+.ob { display: inline-flex; align-items: center; gap: 10px; padding: 8px 14px 8px 10px; border: 1px solid var(--line); border-radius: 999px; background: rgba(255,255,255,.02); color: var(--bone); text-decoration: none; transition: border-color .15s, background .15s; }
+.ob:hover { border-color: var(--gunmetal); background: rgba(255,255,255,.05); color: var(--bone); }
+.ob img { width: 22px; height: 22px; }
+.ob .lbl { color: var(--muted); font-size: 13px; }
+.ob .name { font-weight: 700; font-size: 15px; }
+
+/* C: text only */
+.oc { color: var(--muted); font-size: 14px; }
+.oc a { color: var(--bone); font-weight: 600; text-decoration: none; border-bottom: 1px solid var(--line-2); }
+.oc a:hover { border-color: var(--bone); }
