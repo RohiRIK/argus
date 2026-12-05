@@ -2,9 +2,21 @@
 
 Argus is a self-hosted reporting and automation tool for Microsoft 365. Bug fixes, new reports, documentation, and improvements to the admin experience are welcome.
 
+## Add a report (the easiest way to contribute)
+
+A new report is two small files in `community-reports/`: a YAML file that says what to read from Microsoft Graph, and a Markdown file that says what it finds, why it matters and how to fix it. No TypeScript, no tenant needed:
+
+```bash
+bun run report:new my-report-id    # create both files
+bun run report:test my-report-id   # render the email from a fake Graph response
+bun run plugin:validate            # the checks CI runs
+```
+
+Start with [Write your first report in 15 minutes](docs/04-Guides/write-a-report.md). It includes a ready prompt for AI coding assistants. Community reports are read-only and can only use permissions Argus already has. Not sure where to start? Open a **Report idea** issue.
+
 ## Report a bug or suggest a change
 
-Search [open issues](https://github.com/griffin31-public/argus/issues) first. For a bug, include the Argus version, how you installed it, what you expected, and the smallest set of steps that reproduces it. Replace tenant IDs, email addresses, device names, logs containing customer data, and credentials with placeholders. Use synthetic data in screenshots and test fixtures.
+Use the issue templates (**Bug report** or **Report idea**). Search [open issues](https://github.com/griffin31-public/argus/issues) first. For a bug, include the Argus version, how you installed it, what you expected, and the smallest set of steps that reproduces it. Replace tenant IDs, email addresses, device names, logs containing customer data, and credentials with placeholders. Use synthetic data in screenshots and test fixtures.
 
 ## Set up a local checkout
 
@@ -26,11 +38,13 @@ bun run lint
 bun test tests/
 ```
 
-For UI or workflow changes, run `bun run e2e:app` after installing Playwright Chromium with `bunx playwright install chromium`. For catalog or plugin changes, run `bun run plugin:validate` and `bun run docs:catalog:check`.
+For UI or workflow changes, run `bun run e2e:app` after installing Playwright Chromium with `bunx playwright install chromium`. For catalog or plugin changes, run `bun run plugin:validate` and `bun run docs:catalog:check`. For a community report, also run `bun run report:test <id>`.
 
 Use fake Graph responses for automated tests. For changes to automations, show what happens in Audit mode and cover the relevant permission, Enforce, and rollback behavior. Call out any live validation you didn't perform rather than testing against a production tenant.
 
 ## Open a pull request
+
+Every pull request is reviewed and approved by a maintainer before it merges.
 
 - Target **`dev`**. Keep the change focused, explain what changed and why, and list which checks you ran. Include screenshots with synthetic data for visible changes.
 - Call out migrations, new permissions, changes to data handling, or any effect on upgrade or rollback.

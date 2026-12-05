@@ -1262,7 +1262,11 @@ export function CatalogClient({
                       <>
                         <Badge className="border-success/30 bg-success/10 text-[10px] text-success">✓ Verified Read-Only</Badge>
                         <Badge className="text-[10px]">
-                          {selectedReport?.source === "declarative" ? "Custom YAML/JSON" : "Built-in plugin"}
+                          {selectedReport?.source === "community"
+                            ? "Community report"
+                            : selectedReport?.source === "declarative"
+                              ? "Custom YAML/JSON"
+                              : "Built-in plugin"}
                         </Badge>
                       </>
                     ) : (

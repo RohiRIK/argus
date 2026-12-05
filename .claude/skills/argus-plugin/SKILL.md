@@ -11,6 +11,7 @@ Pick the kind first:
 
 | Need | Kind | Graph access | Lives in |
 |------|------|--------------|----------|
+| Show or alert on tenant data, one Graph GET + simple checks | **Community report** (preferred for contributors) | read-only, existing scopes only | `community-reports/<id>.yaml` + `<id>.md` — see `docs/04-Guides/write-a-report.md` |
 | Show or alert on tenant data | **Report** | read-only (reporting app) | `src/plugins/reports/<id>/` or a declarative YAML/JSON manifest |
 | Change the tenant (disable, remove, assign, fix drift) | **Automation** | read + write (separate automation app) | `src/services/automations/catalog/custom/<id>.ts` |
 | Change how an email looks | **Template** | — | Templates page / `templates` table (no code) |

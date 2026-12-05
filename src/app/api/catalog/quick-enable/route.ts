@@ -41,7 +41,8 @@ export async function POST(req: Request) {
       params: {},
       scheduleType: "preset",
       schedulePreset: report.recommendedSchedule ?? "weekly",
-      conditionalRules: report.category === "security" ? { mode: "new_items" } : { mode: "always" },
+      conditionalRules:
+        report.recommendedRule ?? (report.category === "security" ? { mode: "new_items" } : { mode: "always" }),
       recipients: [],
       recipientGroupIds,
       tags: [...(report.tags ?? [report.category])],

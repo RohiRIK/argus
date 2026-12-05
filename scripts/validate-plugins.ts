@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   BUILTIN_PLUGINS_DIR,
@@ -11,6 +11,7 @@ import {
   type PluginContractResult,
 } from "@/services/reports/plugin-contract";
 import { listReports } from "@/services/reports/registry";
+import { COMMUNITY_REPORTS_DIR } from "@/plugins/community";
 import { listAutomations } from "@/services/automations/registry";
 import { runAutomationContracts } from "@/services/automations/contract";
 import { generateRegistrySource } from "./generate-plugin-registry";
@@ -23,6 +24,7 @@ import { generateRegistrySource } from "./generate-plugin-registry";
  *  - source security scan for each built-in folder,
  *  - the fixture contract for EVERY report the runtime registry exposes
  *    (built-ins + declarative plugins from ARGUS_PLUGINS_DIR / ./data/plugins),
+ *  - community YAML reports in ./community-reports (schema, read list, .md doc, fixture),
  *  - the shipped declarative examples in ./examples/plugins.
  */
 
@@ -45,10 +47,26 @@ async function main() {
 
   // 2. Built-in folder files + security scan; every folder must be a registered built-in
   const folders = listBuiltinPluginFolders();
-  const builtinIds = new Set(listReports().filter((r) => r.source !== "declarative").map((r) => r.id));
+  const builtinIds = new Set(
+    listReports()
+      .filter((r) => (r.source ?? "builtin") === "builtin")
+      .map((r) => r.id),
+  );
   for (const folder of folders) {
     errors.push(...checkBuiltinFolder(folder));
     if (!builtinIds.has(folder)) errors.push(`${folder}: not exposed by the runtime registry (id must match folder name)`);
+  }
+
+  // 2b. Community reports: every <id>.md needs its <id>.yaml (the loader checks the reverse)
+  if (existsSync(COMMUNITY_REPORTS_DIR)) {
+    const files = readdirSync(COMMUNITY_REPORTS_DIR);
+    for (const f of files) {
+      if (!f.endsWith(".md") || f === "README.md") continue;
+      const stem = f.slice(0, -3);
+      if (!files.includes(`${stem}.yaml`) && !files.includes(`${stem}.yml`)) {
+        errors.push(`community-reports/${f}: no matching ${stem}.yaml`);
+      }
+    }
   }
 
   // 3. Contract for every registered report (built-in + runtime declarative)

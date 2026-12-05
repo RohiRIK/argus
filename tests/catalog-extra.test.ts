@@ -17,7 +17,7 @@ const old = new Date(Date.now() - 200 * 86_400_000).toISOString();
 
 describe("full catalog", () => {
   test("registers all 26 reports", () => {
-    expect(listReports().length).toBe(26);
+    expect(listReports().filter((r) => r.source === "builtin").length).toBe(26);
   });
 });
 
